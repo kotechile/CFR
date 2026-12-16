@@ -7,7 +7,7 @@
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests tools server pilot",
-    "test": "node --experimental-strip-types --test tests/*.test.ts && node --experimental-strip-types tools/aichieve/check.mjs ./tools/aichieve/adapter.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.ts tests/*.test.mjs && node --experimental-strip-types tools/aichieve/check.mjs ./tools/aichieve/adapter.mjs",
     "test:ui": "node tests/ui.mjs",
     "build:pilot": "vite build pilot --outDir ../artifacts/pilot --emptyOutDir",
     "pilot": "npm run build:pilot && node --experimental-strip-types server/pilot.ts",

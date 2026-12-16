@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { hashSync } from "bcryptjs";
 import { chromium } from "playwright";
+import { rehearse } from "./recovery.mjs";
 import { workbook } from "./workbook.ts";
 import { columns } from "../src/import.ts";
 const [host, stack] = process.argv.slice(2);
@@ -194,6 +195,22 @@ async function browserRun(person, width) {
   }
 }
 const [a, b] = people;
+const stage = spawnSync(
+  "ssh",
+  [
+    "-o",
+    "BatchMode=yes",
+    host,
+    'docker inspect --format \'{{index .Config.Labels "coolify.environmentName"}} {{index .Config.Labels "coolify.projectName"}}\' supabase-db-' +
+      stack,
+  ],
+  { encoding: "utf8" },
+);
+assert.equal(
+  stage.stdout.trim().toLowerCase(),
+  "staging cfr",
+  "Refusing to seed outside CFR staging",
+);
 try {
   sql(
     "begin;" +
@@ -299,6 +316,19 @@ try {
     2,
   );
   console.log("single-sheet XLSX and concurrent retry passed");
+  if (process.argv[4] === "--recovery") {
+    await rehearse({
+      host,
+      stack,
+      source: a,
+      other: b,
+      sql,
+      storage,
+      app,
+      ok,
+      denied,
+    });
+  }
   const pending = await ok(
     rest(a.jwt, "rpc/cfr_begin", {
       t: a.tenant,
