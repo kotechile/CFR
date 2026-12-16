@@ -33,7 +33,12 @@ function sql(input) {
     );
   return r.stdout.trim();
 }
-const origin = "http://127.0.0.1:54100";
+const hosted = process.argv.includes("--hosted");
+const origin = hosted ? process.env.CFR_TEST_ORIGIN : "http://127.0.0.1:54100";
+if (hosted)
+  assert(
+    new URL(origin).protocol === "https:" && new URL(origin).origin === origin,
+  );
 const fixture = readFileSync("tests/aichieve/orders-synthetic.csv", "utf8");
 const mapping = Object.fromEntries(columns.map((c) => [c, c]));
 const people = ["North", "South"].map((name) => {
@@ -50,18 +55,21 @@ function request(
   body,
   method = body === undefined ? "GET" : "POST",
 ) {
-  return fetch("http://127.0.0.1:" + port + "/" + path, {
-    method,
-    headers: {
-      origin,
-      "Content-Type": Buffer.isBuffer(body)
-        ? "application/octet-stream"
-        : "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
+  return fetch(
+    (port === 54100 ? origin : "http://127.0.0.1:" + port) + "/" + path,
+    {
+      method,
+      headers: {
+        origin,
+        "Content-Type": Buffer.isBuffer(body)
+          ? "application/octet-stream"
+          : "application/json",
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+      },
+      body: Buffer.isBuffer(body) ? body : JSON.stringify(body),
+      redirect: "error",
     },
-    body: Buffer.isBuffer(body) ? body : JSON.stringify(body),
-    redirect: "error",
-  });
+  );
 }
 async function ok(response, label) {
   const res = await response;

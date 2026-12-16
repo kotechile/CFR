@@ -451,3 +451,25 @@ dialog::backdrop {
     padding-top: 6px;
   }
 }
+
+.pilot-link {
+  color: var(--blue);
+  font-weight: 650;
+  font-size: 14px;
+  padding: 10px 0;
+  text-underline-offset: 4px;
+}
+footer .pilot-link {
+  margin-left: auto;
+  margin-right: 16px;
+}
+@media screen and (max-width: 760px) {
+  footer .pilot-link {
+    margin-left: 0;
+  }
+}
+@media print {
+  .pilot-link {
+    display: none;
+  }
+}

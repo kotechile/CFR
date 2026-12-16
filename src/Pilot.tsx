@@ -243,6 +243,13 @@ export default function Pilot() {
             <img src={mark} alt="" />
             Aichieve <span>Pilot</span>
           </div>
+          {import.meta.env.BASE_URL === "/pilot/" &&
+            location.protocol === "https:" &&
+            !session && (
+              <a className="pilot-link" href="/">
+                Order Rescue Lab
+              </a>
+            )}
           {session && (
             <button disabled={!!busy} onClick={signOut}>
               Sign out
@@ -258,9 +265,11 @@ export default function Pilot() {
             this staging environment.
           </p>
           <p>
-            The local app processes files and sends committed imports over SSH
-            to private Supabase staging storage. The original file and order
-            lines remain there until you delete the import.
+            {location.protocol === "https:"
+              ? "Inspect file sends the full file over HTTPS to the staging server for validation."
+              : "The local server validates your file and sends committed imports over SSH."}{" "}
+            When you commit, the original and order lines stay in private
+            Supabase storage until you delete the import.
           </p>
         </div>
         <div className="pilot-work">

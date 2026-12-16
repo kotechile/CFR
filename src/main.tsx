@@ -317,6 +317,11 @@ function App() {
         {choice && <Report result={result} choice={choice} value={value} />}
         <footer className="row">
           <span>Synthetic data · Local simulation · No ERP connection</span>
+          {import.meta.env.PROD && (
+            <a className="pilot-link" href="/pilot/">
+              Pilot sign in
+            </a>
+          )}
           <button onClick={reset}>↺ Reset exercise</button>
         </footer>
       </main>

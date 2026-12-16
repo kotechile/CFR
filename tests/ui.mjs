@@ -15,7 +15,24 @@ try {
     page.on("console", (e) => {
       if (e.type() === "error") errors.push(e.text());
     });
-    await page.goto("http://127.0.0.1:5173");
+    await page.goto(process.env.CFR_TEST_ORIGIN ?? "http://127.0.0.1:5173");
+    if (process.env.CFR_TEST_ORIGIN) {
+      await page.getByRole("link", { name: "Pilot sign in" }).click();
+      await page.getByLabel("Email").waitFor();
+      await captureSignIn();
+      await page.getByRole("link", { name: "Order Rescue Lab" }).click();
+    }
+    async function captureSignIn() {
+      await page.screenshot({
+        path: "artifacts/signin-" + width + ".png",
+        fullPage: true,
+      });
+      assert(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+    }
     const button = (name) => page.getByRole("button", { name });
     const report = page.locator(".report");
     const capture = async (name) => {

@@ -3,8 +3,40 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { columns, normalize, parseFile, ImportError } from "../src/import.ts";
 
-const port = 54100;
-const origin = "http://127.0.0.1:" + port;
+const hosted = process.argv.includes("--hosted");
+const port = hosted ? 8080 : 54100;
+function httpsOrigin(value: string | undefined) {
+  const url = new URL(value ?? "");
+  if (url.protocol !== "https:" || url.origin !== value)
+    throw new Error("Expected an HTTPS origin");
+  return url.origin;
+}
+const origin = hosted
+  ? httpsOrigin(process.env.CFR_SITE)
+  : "http://127.0.0.1:" + port;
+const upstream =
+  hosted && process.env.CFR_SUPABASE
+    ? httpsOrigin(process.env.CFR_SUPABASE)
+    : "";
+const apiKey = hosted ? process.env.CFR_ANON_KEY : undefined;
+function hasAnonymousRole(key: string | undefined) {
+  if (!key) return false;
+  try {
+    return (
+      JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString())
+        .role === "anon"
+    );
+  } catch {
+    return false;
+  }
+}
+const configured = !hosted || Boolean(upstream && hasAnonymousRole(apiKey));
+if (!configured)
+  console.warn(
+    "Pilot unavailable. Check the staging gateway and anonymous role.",
+  );
+const loginAttempts = new Map<string, number>();
+setInterval(() => loginAttempts.clear(), 60000).unref();
 const sessions = new Map<string, { jwt: string; expires: number }>();
 setInterval(() => {
   for (const [key, value] of sessions)
@@ -24,7 +56,7 @@ function hash(data: string | Buffer) {
   return createHash("sha256").update(data).digest("hex");
 }
 
-// Only fixed loopback SSH forwards. No service-role key or privileged connection.
+// Fixed server configuration only. Never derive upstream destinations from request headers.
 async function call(
   service: "auth" | "rest" | "storage",
   path: string,
@@ -33,7 +65,10 @@ async function call(
   method = body === undefined ? "GET" : "POST",
 ) {
   const port = { auth: 54101, rest: 54102, storage: 54103 }[service];
-  const response = await fetch("http://127.0.0.1:" + port + "/" + path, {
+  const base = hosted
+    ? upstream + "/" + service + "/v1"
+    : "http://127.0.0.1:" + port;
+  const response = await fetch(base + "/" + path, {
     method,
     redirect: "error",
     signal: AbortSignal.timeout(30000),
@@ -41,6 +76,7 @@ async function call(
       "Content-Type": Buffer.isBuffer(body)
         ? "application/octet-stream"
         : "application/json",
+      ...(apiKey ? { apikey: apiKey } : {}),
       ...(jwt ? { Authorization: "Bearer " + jwt } : {}),
     },
     body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body),
@@ -52,12 +88,12 @@ async function json<T>(response: Response): Promise<T> {
   if (!response.ok) throw new Error("Upstream failure");
   return response.status === 204 ? (undefined as T) : await response.json();
 }
-async function input(req: IncomingMessage) {
+async function input(req: IncomingMessage, limit: number) {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    check(size < 7200000);
+    check(size < limit);
     chunks.push(chunk);
   }
   const body: unknown = JSON.parse(Buffer.concat(chunks).toString());
@@ -70,10 +106,17 @@ async function handle(req: IncomingMessage, op: string) {
       req.headers.origin === origin &&
       req.headers["content-type"] === "application/json",
   );
-  const payload = await input(req);
+  if (!configured) throw new Error("Pilot configuration missing");
   if (op === "login") {
+    const payload = await input(req, 4096);
     const { email, password } = payload;
     check(typeof email === "string" && typeof password === "string");
+    if (hosted) {
+      const digest = hash(email.trim().toLowerCase());
+      const attempts = loginAttempts.get(digest) ?? 0;
+      check(attempts < 10 && loginAttempts.size < 500 && sessions.size < 500);
+      loginAttempts.set(digest, attempts + 1);
+    }
     const response = await call("auth", "token?grant_type=password", "", {
       email,
       password,
@@ -104,6 +147,11 @@ async function handle(req: IncomingMessage, op: string) {
     "cfr_workspaces?select=id,name",
   );
   if (op === "workspaces") return workspaces;
+  check(workspaces.length > 0);
+  const payload = await input(
+    req,
+    ["inspect", "preview", "commit"].includes(op) ? 7200000 : 4096,
+  );
   const { tenant: t, id, name, data, mapping } = payload;
   uuid(t);
   check(workspaces.some((w) => w.id === t));
@@ -194,14 +242,24 @@ createServer(async (req, res) => {
     "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:",
   );
   const path = req.url ?? "";
-  if (req.headers.host !== "127.0.0.1:" + port) {
+  if (req.headers.host !== new URL(origin).host) {
     res.writeHead(403).end();
     return;
   }
   if (req.method === "GET") {
-    const file = path === "/" || path === "/pilot/" ? "/index.html" : path;
+    const route = path.split("?")[0];
+    if (route === "/pilot") {
+      res.writeHead(308, { Location: "/pilot/" }).end();
+      return;
+    }
+    const pilot = !hosted || route.startsWith("/pilot/");
+    if (pilot) res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    const resource = route.replace(/^\/pilot\//, "/");
+    const file = resource === "/" ? "/index.html" : resource;
     if (/^\/(index\.html|assets\/[a-zA-Z0-9_.-]+)$/.test(file)) {
-      const blob = await readFile("artifacts/pilot" + file).catch(() => null);
+      const blob = await readFile(
+        (pilot ? "artifacts/pilot" : "dist") + file,
+      ).catch(() => null);
       if (blob) {
         const mime: Record<string, string> = {
           html: "text/html",
@@ -237,10 +295,10 @@ createServer(async (req, res) => {
             ? e.message
             : e instanceof Denied
               ? "Access denied. Check sign-in and workspace membership."
-              : "Staging request failed. Check the tunnel and retry. Pending imports can be retried or deleted.",
+              : "Staging request failed. Please retry. Pending imports can be retried or deleted.",
       }),
     );
   }
-}).listen(port, "127.0.0.1", () =>
+}).listen(port, hosted ? "0.0.0.0" : "127.0.0.1", () =>
   console.log("Synthetic pilot " + origin + "/pilot/"),
 );

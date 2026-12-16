@@ -5,3 +5,7 @@
 !index.html
 !src/
 !src/**
+!pilot/
+!pilot/**
+!server/
+!server/**
