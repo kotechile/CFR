@@ -1,0 +1,132 @@
+.pilot main {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  gap: clamp(40px, 7vw, 96px);
+  padding: clamp(42px, 7vw, 96px) 0;
+  overflow-wrap: anywhere;
+}
+.pilot h1 {
+  margin-top: 0;
+  font-size: clamp(36px, 4.2vw, 56px);
+}
+.pilot-intro p {
+  max-width: 42ch;
+}
+.pilot-intro strong {
+  color: var(--blue);
+}
+.pilot-work {
+  align-self: start;
+  background: white;
+  padding: clamp(18px, 3vw, 40px);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px #13234b0d;
+}
+.pilot-work p {
+  font-size: 15px;
+  margin: 0;
+}
+.pilot [role="alert"],
+.pilot .pilot-delete {
+  color: #a52e13;
+}
+.pilot [role="status"] {
+  color: #006657;
+}
+.pilot-work > p:not(:empty) {
+  font-weight: 650;
+  margin-bottom: 18px;
+}
+.pilot fieldset,
+.pilot form,
+.pilot section,
+.pilot-map,
+.pilot article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 18px;
+  width: 100%;
+}
+.pilot fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+  gap: 30px;
+}
+.pilot section,
+.pilot article {
+  gap: 10px;
+}
+.pilot article {
+  margin-top: 10px;
+}
+.pilot label {
+  width: 100%;
+  font-weight: 650;
+  font-size: 15px;
+}
+.pilot input,
+.pilot select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid #8191ae;
+  border-radius: 7px;
+  background: white;
+  font:
+    400 16px/1.4 Inter,
+    Arial,
+    sans-serif;
+  color: inherit;
+  min-height: 46px;
+}
+.pilot button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.pilot-map {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.pilot-map label::first-letter {
+  text-transform: uppercase;
+}
+.pilot-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pilot dl {
+  width: 100%;
+  margin: 0;
+}
+.pilot dl div {
+  padding: 5px 0;
+}
+.pilot dl div:nth-last-child(-n + 2) {
+  color: #006657;
+  font-weight: 700;
+  font-size: 18px;
+}
+@media screen and (max-width: 830px) {
+  .pilot main {
+    max-width: 620px;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 26px 0;
+    gap: 18px;
+  }
+  .pilot-intro p {
+    max-width: none;
+    font-size: 15px;
+    margin: 10px 0 0;
+  }
+}
+@media screen and (max-width: 500px) {
+  .pilot-map {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
