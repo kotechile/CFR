@@ -1,0 +1,133 @@
+.pilot main.analysis {
+  display: block;
+  padding: 32px 0 64px;
+  font-variant-numeric: tabular-nums;
+}
+.analysis h1 {
+  margin: 24px 0 8px;
+}
+.analysis p {
+  font-size: 15px;
+  margin: 6px 0 14px;
+}
+.analysis .filters,
+.metrics,
+.panes {
+  display: grid;
+  gap: 18px;
+  margin: 20px 0;
+}
+.analysis .filters {
+  grid-template-columns: 2fr 1fr 1fr;
+}
+.metrics {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: #142449;
+  color: white;
+  border-radius: 14px;
+  padding: 24px;
+  margin-bottom: 10px;
+}
+.metrics div {
+  font-size: 14px;
+  color: #dce4ff;
+}
+.metrics div::first-letter {
+  text-transform: uppercase;
+}
+.metrics strong {
+  display: block;
+  color: white;
+  font-size: clamp(20px, 2.3vw, 30px);
+  letter-spacing: -0.04em;
+}
+.panes {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+}
+.analysis section,
+.analysis dialog {
+  border: 1px solid var(--line);
+  background: white;
+  padding: clamp(16px, 2vw, 28px);
+  border-radius: 14px;
+  color: inherit;
+}
+.analysis section {
+  gap: 4px;
+}
+.analysis h2 {
+  font-size: 23px;
+  line-height: 1.25;
+  margin: 4px 0;
+}
+.analysis .rank,
+.analysis .case-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 12px 8px;
+  border-color: transparent;
+  border-bottom-color: var(--line);
+  border-radius: 4px;
+}
+.analysis .rank[aria-pressed="true"],
+.analysis .case-row:hover,
+.analysis .rank:hover {
+  background: #eef2ff;
+  border-color: var(--blue);
+}
+.analysis .rank i {
+  grid-column: 1/-1;
+  background: var(--blue);
+  height: 5px;
+  border-radius: 3px;
+}
+.case-row em {
+  display: block;
+  font:
+    400 13px/1.6 Inter,
+    sans-serif;
+  color: var(--muted);
+}
+.case-row b {
+  color: #006657;
+}
+.analysis dialog {
+  width: min(94%, 610px);
+  max-height: 90dvh;
+  overscroll-behavior: contain;
+}
+.analysis dialog::backdrop {
+  background: #0a183989;
+}
+.analysis h3 {
+  font-size: 17px;
+  margin: 12px 0 6px;
+}
+.analysis .next-check {
+  margin: 16px 0;
+  background: #eff4ff;
+  padding: 14px;
+  border-left: 3px solid var(--blue);
+}
+.analysis .next-check h3 {
+  margin-top: 0;
+}
+@media (max-width: 830px) {
+  .panes,
+  .analysis .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 16px;
+    gap: 10px;
+  }
+  .analysis .filters {
+    gap: 10px;
+  }
+}

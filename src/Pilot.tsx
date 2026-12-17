@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import mark from "./mark.svg";
 import "./style.css";
 import "./pilot.css";
+import Analysis, { type Snapshot } from "./Analysis";
 
 type Workspace = { id: string; name: string };
 type ImportRecord = Workspace & {
@@ -100,13 +101,19 @@ function Reconciliation({ totals }: { totals: Totals }) {
           </div>
         ))}
       </dl>
-      <p>CFR includes all ordered cases. Matured COF excludes open cases.</p>
+      <p>
+        Rates cover imported lines only. Shortage-only files cannot measure
+        company CFR. Matured COF excludes open cases.
+      </p>
     </section>
   );
 }
 
 export default function Pilot() {
   const [session, setSession] = useState<Session | null>(null);
+  const [analysis, setAnalysis] = useState<(Snapshot & { id: string }) | null>(
+    null,
+  );
   const [tenant, setTenant] = useState("");
   const [history, setHistory] = useState<ImportRecord[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -144,6 +151,7 @@ export default function Pilot() {
   }
 
   function clearWorkspace() {
+    setAnalysis(null);
     setTenant("");
     setHistory(null);
     resetDraft();
@@ -262,297 +270,333 @@ export default function Pilot() {
           )}
         </div>
       </header>
-      <main className="wrap">
-        <div className="pilot-intro">
-          <h1>Order imports</h1>
-          <p>
-            <strong>Synthetic data only.</strong> Never upload customer data to
-            this staging environment.
-          </p>
-          <p>
-            {location.protocol === "https:"
-              ? "Inspect file sends the full file over HTTPS to the staging server for validation."
-              : "The local server validates your file and sends committed imports over SSH."}{" "}
-            When you commit, the original and order lines stay in private
-            Supabase storage until you delete the import.
-          </p>
-        </div>
-        <div className="pilot-work">
-          <p role={error ? "alert" : "status"} tabIndex={-1} ref={feedback}>
-            {error || notice || busy}
-          </p>
-          <fieldset disabled={!!busy}>
-            {!session ? (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const credentials = new FormData(event.currentTarget);
-                  void run("Signing in…", async () => {
-                    const { token } = await post<{ token: string }>(
-                      "login",
-                      Object.fromEntries(credentials),
-                    );
-                    const workspaces = await post<Workspace[]>(
-                      "workspaces",
-                      {},
-                      token,
-                    );
-                    setSession({ token, workspaces });
-                  });
-                }}
-              >
-                <h2>Sign in to staging</h2>
-                <label>
-                  Email
-                  <input
-                    type="email"
-                    name="email"
-                    autoComplete="username"
-                    required
-                  />
-                </label>
-                <label>
-                  Password
-                  <input
-                    type="password"
-                    name="password"
-                    autoComplete="current-password"
-                    required
-                  />
-                </label>
-                <button className="solid">Sign in</button>
-              </form>
-            ) : (
-              <>
-                <label>
-                  Workspace
-                  <select
-                    id="workspace"
-                    ref={workspace}
-                    value={tenant}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      clearWorkspace();
-                      setTenant(next);
-                      void run("Loading imports…", async () => {
-                        if (next) await refresh(next);
-                      });
-                    }}
-                  >
-                    <option value="">Choose a workspace</option>
-                    {session.workspaces.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!session.workspaces.length && (
-                  <p>Your account has no authorized workspaces.</p>
-                )}
-                {tenant && (
-                  <>
-                    {!draft ? (
-                      <form
-                        key={tenant}
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          const file = new FormData(event.currentTarget).get(
-                            "file",
-                          );
-                          if (!(file instanceof File)) return;
-                          void run("Reading headers…", async () => {
-                            const data = await readFile(file);
-                            const { headers, columns, mapping } =
-                              await post<Inspection>(
-                                "inspect",
-                                { tenant, name: file.name, data },
-                                session.token,
-                              );
-                            setDraft({
-                              name: file.name,
-                              data,
-                              headers,
-                              columns,
-                              mapping,
+      {analysis ? (
+        <Analysis
+          file={analysis}
+          back={() => {
+            setAnalysis(null);
+            requestAnimationFrame(() =>
+              document.getElementById("analyze-" + analysis.id)?.focus(),
+            );
+          }}
+        />
+      ) : (
+        <main className="wrap">
+          <div className="pilot-intro">
+            <h1>Order imports</h1>
+            <p>
+              <strong>Synthetic data only.</strong> Never upload customer data
+              to this staging environment.
+            </p>
+            <p>
+              {location.protocol === "https:"
+                ? "Inspect file sends the full file over HTTPS to the staging server for validation."
+                : "The local server validates your file and sends committed imports over SSH."}{" "}
+              When you commit, the original and order lines stay in private
+              Supabase storage until you delete the import.
+            </p>
+          </div>
+          <div className="pilot-work">
+            <p role={error ? "alert" : "status"} tabIndex={-1} ref={feedback}>
+              {error || notice || busy}
+            </p>
+            <fieldset disabled={!!busy}>
+              {!session ? (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const credentials = new FormData(event.currentTarget);
+                    void run("Signing in…", async () => {
+                      const { token } = await post<{ token: string }>(
+                        "login",
+                        Object.fromEntries(credentials),
+                      );
+                      const workspaces = await post<Workspace[]>(
+                        "workspaces",
+                        {},
+                        token,
+                      );
+                      setSession({ token, workspaces });
+                    });
+                  }}
+                >
+                  <h2>Sign in to staging</h2>
+                  <label>
+                    Email
+                    <input
+                      type="email"
+                      name="email"
+                      autoComplete="username"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Password
+                    <input
+                      type="password"
+                      name="password"
+                      autoComplete="current-password"
+                      required
+                    />
+                  </label>
+                  <button className="solid">Sign in</button>
+                </form>
+              ) : (
+                <>
+                  <label>
+                    Workspace
+                    <select
+                      id="workspace"
+                      ref={workspace}
+                      value={tenant}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        clearWorkspace();
+                        setTenant(next);
+                        void run("Loading imports…", async () => {
+                          if (next) await refresh(next);
+                        });
+                      }}
+                    >
+                      <option value="">Choose a workspace</option>
+                      {session.workspaces.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!session.workspaces.length && (
+                    <p>Your account has no authorized workspaces.</p>
+                  )}
+                  {tenant && (
+                    <>
+                      {!draft ? (
+                        <form
+                          key={tenant}
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const file = new FormData(event.currentTarget).get(
+                              "file",
+                            );
+                            if (!(file instanceof File)) return;
+                            void run("Reading headers…", async () => {
+                              const data = await readFile(file);
+                              const { headers, columns, mapping } =
+                                await post<Inspection>(
+                                  "inspect",
+                                  { tenant, name: file.name, data },
+                                  session.token,
+                                );
+                              setDraft({
+                                name: file.name,
+                                data,
+                                headers,
+                                columns,
+                                mapping,
+                              });
                             });
-                          });
-                        }}
-                      >
-                        <label>
-                          Order file
-                          <input
-                            type="file"
-                            name="file"
-                            accept=".csv,.xlsx"
-                            required
-                            aria-describedby="file-help"
-                          />
-                        </label>
-                        <p id="file-help">
-                          CSV or single-sheet XLSX with one order line per row
-                          in cases. No macros or formulas. Up to 5 MiB, 20 MiB
-                          unpacked, 10,000 rows and 32 columns.
-                        </p>
-                        <button className="solid">Inspect file</button>
-                      </form>
-                    ) : (
-                      <form
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          submitDraft(draft);
-                        }}
-                      >
-                        <strong>{draft.name}</strong>
-                        {totals ? (
-                          <>
-                            <Reconciliation totals={totals} />
-                            <p>
-                              First requested date <strong>{firstDate}</strong>
-                            </p>
-                          </>
-                        ) : (
-                          <section>
-                            <h2>Map columns</h2>
-                            <p>
-                              Choose one date format for the file and check each
-                              column match.
-                            </p>
-                            <div className="pilot-map">
-                              <label>
-                                Requested date format
-                                <select
-                                  name="dateFormat"
-                                  value={draft.mapping.dateFormat ?? "ISO"}
-                                  onChange={(event) =>
-                                    setDraft({
-                                      ...draft,
-                                      mapping: {
-                                        ...draft.mapping,
-                                        dateFormat: event.target.value,
-                                      },
-                                    })
-                                  }
-                                >
-                                  <option value="ISO">
-                                    Year-month-day (2026-12-07)
-                                  </option>
-                                  <option value="MDY">
-                                    Month/day/year (12/7/2026)
-                                  </option>
-                                  <option value="DMY">
-                                    Day/month/year (7/12/2026)
-                                  </option>
-                                </select>
-                              </label>
-                              {draft.columns.map((column) => (
-                                <label key={column}>
-                                  {column.replaceAll("_", " ")}
+                          }}
+                        >
+                          <label>
+                            Order file
+                            <input
+                              type="file"
+                              name="file"
+                              accept=".csv,.xlsx"
+                              required
+                              aria-describedby="file-help"
+                            />
+                          </label>
+                          <p id="file-help">
+                            CSV or single-sheet XLSX with one order line per row
+                            in cases. No macros or formulas. Up to 5 MiB, 20 MiB
+                            unpacked, 10,000 rows and 32 columns.
+                          </p>
+                          <button className="solid">Inspect file</button>
+                        </form>
+                      ) : (
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            submitDraft(draft);
+                          }}
+                        >
+                          <strong>{draft.name}</strong>
+                          {totals ? (
+                            <>
+                              <Reconciliation totals={totals} />
+                              <p>
+                                First requested date{" "}
+                                <strong>{firstDate}</strong>
+                              </p>
+                            </>
+                          ) : (
+                            <section>
+                              <h2>Map columns</h2>
+                              <p>
+                                Choose one date format for the file and check
+                                each column match.
+                              </p>
+                              <div className="pilot-map">
+                                <label>
+                                  Requested date format
                                   <select
-                                    name={column}
-                                    required
-                                    value={draft.mapping[column]}
-                                    onChange={(event) => {
+                                    name="dateFormat"
+                                    value={draft.mapping.dateFormat ?? "ISO"}
+                                    onChange={(event) =>
                                       setDraft({
                                         ...draft,
                                         mapping: {
                                           ...draft.mapping,
-                                          [column]: event.target.value,
+                                          dateFormat: event.target.value,
                                         },
-                                      });
-                                    }}
+                                      })
+                                    }
                                   >
-                                    <option value="">Select column</option>
-                                    {draft.headers.map((header) => (
-                                      <option key={header} value={header}>
-                                        {header}
-                                      </option>
-                                    ))}
+                                    <option value="ISO">
+                                      Year-month-day (2026-12-07)
+                                    </option>
+                                    <option value="MDY">
+                                      Month/day/year (12/7/2026)
+                                    </option>
+                                    <option value="DMY">
+                                      Day/month/year (7/12/2026)
+                                    </option>
                                   </select>
                                 </label>
-                              ))}
-                            </div>
-                          </section>
-                        )}
-                        <div className="pilot-actions">
-                          <button className="solid">
-                            {totals ? "Commit import" : "Preview totals"}
-                          </button>
-                          {totals && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTotals(null);
-                                setError("");
-                              }}
-                            >
-                              Edit mapping
-                            </button>
+                                {draft.columns.map((column) => (
+                                  <label key={column}>
+                                    {column.replaceAll("_", " ")}
+                                    <select
+                                      name={column}
+                                      required
+                                      value={draft.mapping[column]}
+                                      onChange={(event) => {
+                                        setDraft({
+                                          ...draft,
+                                          mapping: {
+                                            ...draft.mapping,
+                                            [column]: event.target.value,
+                                          },
+                                        });
+                                      }}
+                                    >
+                                      <option value="">Select column</option>
+                                      {draft.headers.map((header) => (
+                                        <option key={header} value={header}>
+                                          {header}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                ))}
+                              </div>
+                            </section>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              resetDraft();
-                              setError("");
-                            }}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                    <section aria-label="Import history">
-                      <div className="pilot-actions">
-                        <h2>Import history</h2>
-                        <button
-                          onClick={() =>
-                            void run("Refreshing imports…", () =>
-                              refresh(tenant),
-                            )
-                          }
-                        >
-                          Refresh
-                        </button>
-                      </div>
-                      {history?.length === 0 && (
-                        <p>No imports in this workspace.</p>
-                      )}
-                      {history?.map((item) => (
-                        <article key={item.id}>
-                          <h3>{item.name}</h3>
-                          <p>
-                            {item.status === "complete"
-                              ? "Complete"
-                              : item.status === "deleting"
-                                ? "Deletion pending"
-                                : "Pending"}{" "}
-                            · {new Date(item.created_at).toLocaleString()}
-                          </p>
                           <div className="pilot-actions">
-                            {item.status === "complete" && (
-                              <button onClick={() => exportRows(item.id)}>
-                                Export JSON
+                            <button className="solid">
+                              {totals ? "Commit import" : "Preview totals"}
+                            </button>
+                            {totals && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTotals(null);
+                                  setError("");
+                                }}
+                              >
+                                Edit mapping
                               </button>
                             )}
                             <button
-                              className="pilot-delete"
-                              onClick={() => remove(item)}
+                              type="button"
+                              onClick={() => {
+                                resetDraft();
+                                setError("");
+                              }}
                             >
-                              {item.status === "deleting"
-                                ? "Retry deletion"
-                                : "Delete"}
+                              Cancel
                             </button>
                           </div>
-                        </article>
-                      ))}
-                    </section>
-                  </>
-                )}
-              </>
-            )}
-          </fieldset>
-        </div>
-      </main>
+                        </form>
+                      )}
+                      <section aria-label="Import history">
+                        <div className="pilot-actions">
+                          <h2>Import history</h2>
+                          <button
+                            onClick={() =>
+                              void run("Refreshing imports…", () =>
+                                refresh(tenant),
+                              )
+                            }
+                          >
+                            Refresh
+                          </button>
+                        </div>
+                        {history?.length === 0 && (
+                          <p>No imports in this workspace.</p>
+                        )}
+                        {history?.map((item) => (
+                          <article key={item.id}>
+                            <h3>{item.name}</h3>
+                            <p>
+                              {item.status === "complete"
+                                ? "Complete"
+                                : item.status === "deleting"
+                                  ? "Deletion pending"
+                                  : "Pending"}{" "}
+                              · {new Date(item.created_at).toLocaleString()}
+                            </p>
+                            <div className="pilot-actions">
+                              {item.status === "complete" && (
+                                <>
+                                  <button
+                                    className="solid"
+                                    id={"analyze-" + item.id}
+                                    onClick={() =>
+                                      void run(
+                                        "Loading order lines…",
+                                        async () => {
+                                          const { lines } = await post<
+                                            Pick<Snapshot, "lines">
+                                          >(
+                                            "export",
+                                            { tenant, id: item.id },
+                                            session?.token,
+                                          );
+                                          setAnalysis({ ...item, lines });
+                                        },
+                                      )
+                                    }
+                                  >
+                                    Analyze import
+                                  </button>
+                                  <button onClick={() => exportRows(item.id)}>
+                                    Export JSON
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                className="pilot-delete"
+                                onClick={() => remove(item)}
+                              >
+                                {item.status === "deleting"
+                                  ? "Retry deletion"
+                                  : "Delete"}
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </section>
+                    </>
+                  )}
+                </>
+              )}
+            </fieldset>
+          </div>
+        </main>
+      )}
     </div>
   );
 }

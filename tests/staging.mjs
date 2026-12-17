@@ -183,13 +183,11 @@ async function browserRun(person, width) {
         columns.join(",").toUpperCase().replace("CUSTOMER_ALIAS", "CUSTOMER"),
       )
       .replace(/2026-01-1[01]/g, "3/8/2026");
-    await page
-      .locator("input[type=file]")
-      .setInputFiles({
-        name: "alternate.csv",
-        mimeType: "text/csv",
-        buffer: Buffer.from(alternate),
-      });
+    await page.locator("input[type=file]").setInputFiles({
+      name: "alternate.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(alternate),
+    });
     await click("Inspect file");
     const format = page.getByLabel("Requested date format");
     await format.waitFor();
@@ -215,6 +213,20 @@ async function browserRun(person, width) {
     await click("Commit import");
     await page.getByText("Import complete.").waitFor();
     await shot("complete");
+    await click("Analyze import");
+    await page.getByText("Shortage analysis").waitFor();
+    await page.getByText("87.50%").waitFor();
+    await page.getByLabel("Group by").selectOption("dc");
+    await page.locator(".rank").click();
+    await page.getByLabel("Investigate").selectOption("open");
+    await shot("analysis");
+    await page.locator(".case-row").focus();
+    await page.keyboard.press("Enter");
+    await page.getByLabel("Explore a scenario").selectOption("supply");
+    await page.getByText(/Missing actuals/).waitFor();
+    await shot("investigation");
+    await page.keyboard.press("Escape");
+    await click("← Import history");
     const download = page.waitForEvent("download");
     await click("Export JSON");
     const file = await download;
