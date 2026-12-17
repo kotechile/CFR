@@ -177,6 +177,31 @@ async function browserRun(person, width) {
     await page.getByLabel("Password").fill(person.password);
     await page.keyboard.press("Enter");
     await page.locator("#workspace").selectOption(person.tenant);
+    const alternate = fixture
+      .replace(
+        columns.join(","),
+        columns.join(",").toUpperCase().replace("CUSTOMER_ALIAS", "CUSTOMER"),
+      )
+      .replace(/2026-01-1[01]/g, "3/8/2026");
+    await page
+      .locator("input[type=file]")
+      .setInputFiles({
+        name: "alternate.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(alternate),
+      });
+    await click("Inspect file");
+    const format = page.getByLabel("Requested date format");
+    await format.waitFor();
+    assert.equal(
+      await page.locator("[name=customer_alias]").inputValue(),
+      "CUSTOMER",
+    );
+    await format.selectOption(width === 390 ? "DMY" : "MDY");
+    await click("Preview totals");
+    await page.getByText(width === 390 ? "2026-08-03" : "2026-03-08").waitFor();
+    await shot("alternate");
+    await click("Cancel");
     await page
       .locator("input[type=file]")
       .setInputFiles("tests/aichieve/orders-synthetic.csv");

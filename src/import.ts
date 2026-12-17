@@ -110,7 +110,70 @@ export function parseFile(name: string, data: Uint8Array): ParsedFile {
   return { headers, rows };
 }
 
+export function suggestMapping(headers: string[]) {
+  return Object.fromEntries(
+    columns.map((key) => {
+      const matches = headers.filter(
+        (h) =>
+          h.toLowerCase() === key ||
+          (key === "customer_alias" && h.toLowerCase() === "customer"),
+      );
+      return [
+        key,
+        headers.includes(key) ? key : matches.length === 1 ? matches[0] : "",
+      ];
+    }),
+  );
+}
+
+// Preserve the original mapping hash for all existing ISO imports.
+export function canonicalMapping(mapping: Record<string, string>) {
+  const m = Object.fromEntries(columns.map((key) => [key, mapping[key]]));
+  const format = mapping.dateFormat ?? "ISO";
+  check(
+    format === "ISO" || format === "MDY" || format === "DMY",
+    "Choose a valid requested date format.",
+  );
+  if (format !== "ISO") m.dateFormat = format;
+  return m;
+}
+
+function requestedDate(raw: string, format: string = "ISO", ref: string) {
+  let iso = raw;
+  if (format !== "ISO") {
+    const parts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+    check(
+      parts,
+      ref +
+        "expected a valid " +
+        (format === "MDY" ? "M/D/YYYY" : "D/M/YYYY") +
+        " date.",
+    );
+    const [, first, second, year] = parts;
+    const [month, day] = format === "MDY" ? [first, second] : [second, first];
+    iso = year + "-" + month.padStart(2, "0") + "-" + day.padStart(2, "0");
+  } else if (raw.includes("/")) {
+    throw new ImportError(
+      ref +
+        "choose Month/day/year or Day/month/year under Requested date format.",
+    );
+  }
+  const date = new Date(iso + "T00:00:00Z");
+  check(
+    /^\d{4}-\d\d-\d\d$/.test(iso) &&
+      !iso.startsWith("0000") &&
+      Number.isFinite(+date) &&
+      date.toISOString().slice(0, 10) === iso,
+    ref +
+      (format === "ISO"
+        ? "expected a valid YYYY-MM-DD date."
+        : "invalid calendar date. Check the requested date format."),
+  );
+  return iso;
+}
+
 export function normalize(parsed: ParsedFile, mapping: Record<string, string>) {
+  const { dateFormat } = canonicalMapping(mapping);
   const indices = columns.map((key) => parsed.headers.indexOf(mapping[key]));
   check(
     !indices.includes(-1) && new Set(indices).size === columns.length,
@@ -125,20 +188,12 @@ export function normalize(parsed: ParsedFile, mapping: Record<string, string>) {
       check(value, ref + columns[j] + " is required.");
       return value;
     });
-    const [order_id, line_id, customer_alias, sku, dc, requested_date, unit] =
-      fields;
+    const [order_id, line_id, customer_alias, sku, dc, rawDate, unit] = fields;
     const id = JSON.stringify([order_id, line_id]);
     check(!identities.has(id), ref + "duplicate order line.");
     identities.add(id);
     check(unit === "CS", ref + "unit must be CS (cases).");
-    const date = new Date(requested_date + "T00:00:00Z");
-    check(
-      /^\d{4}-\d\d-\d\d$/.test(requested_date) &&
-        !requested_date.startsWith("0000") &&
-        Number.isFinite(+date) &&
-        date.toISOString().slice(0, 10) === requested_date,
-      ref + "expected a valid YYYY-MM-DD date.",
-    );
+    const requested_date = requestedDate(rawDate, dateFormat, ref);
     const [ordered, delivered, open, closed_short] = fields
       .slice(7)
       .map((value, j) => {

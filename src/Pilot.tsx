@@ -9,11 +9,14 @@ type ImportRecord = Workspace & {
   created_at: string;
 };
 type Session = { token: string; workspaces: Workspace[] };
-type Inspection = { headers: string[]; columns: string[] };
+type Inspection = {
+  mapping: Record<string, string>;
+  headers: string[];
+  columns: string[];
+};
 type Draft = Inspection & {
   name: string;
   data: string;
-  mapping: Record<string, string>;
 };
 type Totals = {
   ordered: number;
@@ -107,6 +110,7 @@ export default function Pilot() {
   const [tenant, setTenant] = useState("");
   const [history, setHistory] = useState<ImportRecord[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [firstDate, setFirstDate] = useState("");
   const [totals, setTotals] = useState<Totals | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -208,11 +212,12 @@ export default function Pilot() {
     const payload = { tenant, name, data, mapping };
     if (!totals) {
       void run("Checking order lines…", async () => {
-        const preview = await post<{ totals: Totals }>(
+        const preview = await post<{ totals: Totals; firstDate: string }>(
           "preview",
           payload,
           session?.token,
         );
+        setFirstDate(preview.firstDate);
         setTotals(preview.totals);
       });
     } else {
@@ -358,17 +363,12 @@ export default function Pilot() {
                           if (!(file instanceof File)) return;
                           void run("Reading headers…", async () => {
                             const data = await readFile(file);
-                            const { headers, columns } = await post<Inspection>(
-                              "inspect",
-                              { tenant, name: file.name, data },
-                              session.token,
-                            );
-                            const mapping = Object.fromEntries(
-                              columns.map((key) => [
-                                key,
-                                headers.includes(key) ? key : "",
-                              ]),
-                            );
+                            const { headers, columns, mapping } =
+                              await post<Inspection>(
+                                "inspect",
+                                { tenant, name: file.name, data },
+                                session.token,
+                              );
                             setDraft({
                               name: file.name,
                               data,
@@ -405,12 +405,46 @@ export default function Pilot() {
                       >
                         <strong>{draft.name}</strong>
                         {totals ? (
-                          <Reconciliation totals={totals} />
+                          <>
+                            <Reconciliation totals={totals} />
+                            <p>
+                              First requested date <strong>{firstDate}</strong>
+                            </p>
+                          </>
                         ) : (
                           <section>
                             <h2>Map columns</h2>
-                            <p>Choose one file column for each order field.</p>
+                            <p>
+                              Choose one date format for the file and check each
+                              column match.
+                            </p>
                             <div className="pilot-map">
+                              <label>
+                                Requested date format
+                                <select
+                                  name="dateFormat"
+                                  value={draft.mapping.dateFormat ?? "ISO"}
+                                  onChange={(event) =>
+                                    setDraft({
+                                      ...draft,
+                                      mapping: {
+                                        ...draft.mapping,
+                                        dateFormat: event.target.value,
+                                      },
+                                    })
+                                  }
+                                >
+                                  <option value="ISO">
+                                    Year-month-day (2026-12-07)
+                                  </option>
+                                  <option value="MDY">
+                                    Month/day/year (12/7/2026)
+                                  </option>
+                                  <option value="DMY">
+                                    Day/month/year (7/12/2026)
+                                  </option>
+                                </select>
+                              </label>
                               {draft.columns.map((column) => (
                                 <label key={column}>
                                   {column.replaceAll("_", " ")}

@@ -1,7 +1,14 @@
 import { createServer, type IncomingMessage } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { columns, normalize, parseFile, ImportError } from "../src/import.ts";
+import {
+  canonicalMapping,
+  suggestMapping,
+  columns,
+  normalize,
+  parseFile,
+  ImportError,
+} from "../src/import.ts";
 
 const hosted = process.argv.includes("--hosted");
 const port = hosted ? 8080 : 54100;
@@ -205,13 +212,16 @@ async function handle(req: IncomingMessage, op: string) {
   );
   const bytes = Buffer.from(data, "base64");
   const parsed = parseFile(name, bytes);
-  if (op === "inspect") return { headers: parsed.headers, columns };
+  if (op === "inspect")
+    return {
+      headers: parsed.headers,
+      columns,
+      mapping: suggestMapping(parsed.headers),
+    };
   check(mapping && typeof mapping === "object" && !Array.isArray(mapping));
-  const m = Object.fromEntries(
-    columns.map((k) => [k, (mapping as Record<string, string>)[k]]),
-  );
+  const m = canonicalMapping(mapping as Record<string, string>);
   const { lines, totals } = normalize(parsed, m);
-  if (op === "preview") return { totals };
+  if (op === "preview") return { totals, firstDate: lines[0].requested_date };
   check(op === "commit");
   const sha = hash(bytes);
   const batch = await rest<{ id: string; status: string }>("rpc/cfr_begin", {

@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { workbook } from "./workbook.ts";
 import { strToU8 } from "fflate";
-import { columns, normalize, parseFile, limits } from "../src/import.ts";
+import {
+  suggestMapping,
+  canonicalMapping,
+  columns,
+  normalize,
+  parseFile,
+  limits,
+} from "../src/import.ts";
 
 const fixture = readFileSync(
   new URL("./aichieve/orders-synthetic.csv", import.meta.url),
@@ -79,4 +86,56 @@ test("single-sheet XLSX reconciles and rejects executable or ambiguous parts", (
       read(workbook({ "xl/styles.xml": new Uint8Array(limits.decompressed) })),
     /archive limits/,
   );
+});
+
+test("slash dates require explicit order, normalize to ISO and keep distinct mapping identities", () => {
+  const input = csv(
+    fixture
+      .replace(/2026-01-1[01]/g, "3/8/2026")
+      .replace(
+        columns.join(","),
+        columns.join(",").toUpperCase().replace("CUSTOMER_ALIAS", "CUSTOMER"),
+      ),
+  );
+  const m = suggestMapping(input.headers);
+  assert.equal(m.customer_alias, "CUSTOMER");
+  assert.equal(m.requested_date, "REQUESTED_DATE");
+  assert.equal(suggestMapping(["CUSTOMER", "Customer"]).customer_alias, "");
+  assert.throws(() => normalize(input, m), /Row 2: choose/);
+  assert.equal(
+    normalize(input, { ...m, dateFormat: "MDY" }).lines[0].requested_date,
+    "2026-03-08",
+  );
+  assert.equal(
+    normalize(input, { ...m, dateFormat: "DMY" }).lines[0].requested_date,
+    "2026-08-03",
+  );
+  assert.deepEqual(
+    canonicalMapping({ ...identity, dateFormat: "ISO" }),
+    identity,
+  );
+  assert.notDeepEqual(
+    canonicalMapping({ ...m, dateFormat: "MDY" }),
+    canonicalMapping({ ...m, dateFormat: "DMY" }),
+  );
+  assert.throws(
+    () => normalize(input, { ...m, dateFormat: "guess" }),
+    /valid requested/,
+  );
+});
+test("slash dates validate leap days and reject mixed formats and impossible dates", () => {
+  const read = (date: string) =>
+    normalize(csv(fixture.replace(/2026-01-1[01]/g, date)), {
+      ...identity,
+      dateFormat: "MDY",
+    });
+  assert.equal(read("02/29/2024").lines[0].requested_date, "2024-02-29");
+  for (const date of [
+    "2/29/2026",
+    "13/1/2026",
+    "04/31/2025",
+    "12/1/26",
+    "2026-03-08",
+  ])
+    assert.throws(() => read(date), /Row 2/);
 });
