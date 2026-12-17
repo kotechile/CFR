@@ -131,3 +131,32 @@
     gap: 10px;
   }
 }
+.advisor {
+  margin: 18px 0;
+  padding: 12px 0 18px;
+  border-block: 1px solid var(--line);
+}
+.advisor textarea {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  min-height: 88px;
+  resize: vertical;
+  box-sizing: border-box;
+  font:
+    400 16px/1.45 Inter,
+    Arial,
+    sans-serif;
+  border: 1px solid #8191ae;
+  border-radius: 7px;
+  padding: 10px;
+  color: inherit;
+}
+.advisor form {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.advisor p {
+  overflow-wrap: anywhere;
+}

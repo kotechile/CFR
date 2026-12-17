@@ -11,7 +11,119 @@ import "./analysis.css";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const measures = { closed_short: "Closed short", open: "Open" };
-export type Snapshot = { name: string; created_at: string; lines: OrderLine[] };
+import type { Inquiry, Plan, Advisor } from "../server/advisor.ts";
+export type Snapshot = {
+  name: string;
+  created_at: string;
+  lines: OrderLine[];
+  advisor: Pick<Advisor, "provider" | "model"> | null;
+  ask: (
+    index: number,
+    inquiry: Inquiry,
+  ) => Promise<{ plan: Plan } | { error: string }>;
+};
+
+const labels: Record<keyof Plan, string> = {
+  hypothesis: "Possible explanation",
+  alternative: "Competing explanation",
+  nextCheck: "Check first",
+  source: "Suggested source",
+  fields: "Evidence to request",
+  disproof: "What would challenge this?",
+};
+function Assistant({
+  file,
+  line,
+  scenario,
+}: {
+  file: Snapshot;
+  line: OrderLine;
+  scenario: Inquiry["scenario"];
+}) {
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [plan, setPlan] = useState<Plan | null>(null);
+  if (!file.advisor)
+    return (
+      <p>
+        <strong>AI unavailable.</strong> The scenario guide below uses
+        predefined checks.
+      </p>
+    );
+  const { provider, model } = file.advisor;
+  return (
+    <div className="advisor">
+      <h3>
+        AI investigation · {provider} / {model}
+      </h3>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy) return;
+          setBusy(true);
+          setError("");
+          setPlan(null);
+          try {
+            const result = await file.ask(file.lines.indexOf(line), {
+              scenario,
+              question: question.trim(),
+            });
+            if ("error" in result) setError(result.error);
+            else setPlan(result.plan);
+          } catch {
+            setError(
+              "Unable to request a plan. Check your session and try again.",
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          Question (optional)
+          <textarea
+            disabled={busy}
+            maxLength={500}
+            value={question}
+            onChange={(e) => {
+              setQuestion(e.target.value);
+              setPlan(null);
+              setError("");
+            }}
+            placeholder="What evidence would distinguish a stock issue from a sourcing issue?"
+          />
+        </label>
+        <p>
+          Send this line’s four case quantities, the selected scenario and your
+          question to {provider}. Use synthetic data only. Omit identifiers and
+          secrets.
+        </p>
+        <button className="solid" disabled={busy}>
+          {busy ? "Preparing plan…" : "Ask AI"}
+        </button>
+      </form>
+      <div aria-live="polite">
+        {busy && <p>Checking possible explanations…</p>}
+        {error && <p role="alert">{error}</p>}
+        {plan && (
+          <>
+            <h3>AI suggestions · Unverified</h3>
+            <p>
+              Verify against source records. No external records were queried.
+            </p>
+            {(Object.keys(labels) as Array<keyof Plan>).map((k) => (
+              <div key={k}>
+                <strong>{labels[k]}</strong>
+                <p>{plan[k]}</p>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function Investigation({
   line: l,
@@ -75,7 +187,9 @@ function Investigation({
           ))}
         </select>
       </label>
+      <Assistant key={path} file={file} line={l} scenario={path} />
       <div aria-live="polite" className="next-check">
+        <small>Scenario guide</small>
         <h3>{check.question}</h3>
         <p>{check.test}</p>
         <strong>Request · {check.source}</strong>

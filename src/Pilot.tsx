@@ -558,14 +558,29 @@ export default function Pilot() {
                                       void run(
                                         "Loading order lines…",
                                         async () => {
-                                          const { lines } = await post<
-                                            Pick<Snapshot, "lines">
+                                          const { lines, advisor } = await post<
+                                            Pick<Snapshot, "lines" | "advisor">
                                           >(
                                             "export",
                                             { tenant, id: item.id },
                                             session?.token,
                                           );
-                                          setAnalysis({ ...item, lines });
+                                          setAnalysis({
+                                            ...item,
+                                            lines,
+                                            advisor,
+                                            ask: (index, inquiry) =>
+                                              post(
+                                                "investigate",
+                                                {
+                                                  tenant,
+                                                  id: item.id,
+                                                  index,
+                                                  inquiry,
+                                                },
+                                                session?.token,
+                                              ),
+                                          });
                                         },
                                       )
                                     }

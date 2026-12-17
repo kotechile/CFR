@@ -118,6 +118,15 @@ async function isolated(actor, target) {
     "delete batch",
   );
   await denied(rest(jwt, filter, undefined, "DELETE"), "delete rows");
+  await denied(
+    app("investigate", key, {
+      tenant,
+      id,
+      index: 0,
+      inquiry: { scenario: "unknown", question: "" },
+    }),
+    "investigate",
+  );
   for (const op of ["list", "export", "delete"])
     await denied(app(op, key, { tenant, id }), op);
   await denied(
@@ -224,6 +233,23 @@ async function browserRun(person, width) {
     await page.keyboard.press("Enter");
     await page.getByLabel("Explore a scenario").selectOption("supply");
     await page.getByText(/Missing actuals/).waitFor();
+    if (!hosted && process.env.CFR_MOCK_ADVISOR === "1") {
+      await page.getByLabel("Question (optional)").fill("What should I check?");
+      await click("Ask AI");
+      await page.getByText("AI suggestions · Unverified").waitFor();
+      await page.getByText("Order confirmations", { exact: true }).waitFor();
+      await shot("advisor");
+      await page.getByLabel("Explore a scenario").selectOption("unknown");
+      assert.equal(
+        await page.getByText("AI suggestions · Unverified").count(),
+        0,
+      );
+    } else {
+      assert.ok(
+        (await page.getByText("AI unavailable.").isVisible()) ||
+          (await page.getByRole("button", { name: "Ask AI" }).isVisible()),
+      );
+    }
     await shot("investigation");
     await page.keyboard.press("Escape");
     await click("← Import history");

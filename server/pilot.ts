@@ -10,6 +10,15 @@ import {
   ImportError,
 } from "../src/import.ts";
 
+import { openAI, validInquiry, limiter, type Advisor } from "./advisor.ts";
+import type { OrderLine } from "../src/import.ts";
+const advisor: Advisor | null = process.env.OPENAI_API_KEY?.trim()
+  ? openAI(
+      process.env.OPENAI_API_KEY.trim(),
+      process.env.CFR_OPENAI_MODEL?.trim() || undefined,
+    )
+  : null;
+const allowRequest = limiter();
 const hosted = process.argv.includes("--hosted");
 const port = hosted ? 8080 : 54100;
 function httpsOrigin(value: string | undefined) {
@@ -164,7 +173,7 @@ async function handle(req: IncomingMessage, op: string) {
   check(workspaces.some((w) => w.id === t));
   const imports = "cfr_imports?select=id,name,status,created_at&tenant=eq." + t;
   if (op === "list") return rest(imports + "&order=created_at.desc");
-  if (op === "delete" || op === "export") {
+  if (op === "delete" || op === "export" || op === "investigate") {
     uuid(id);
     const [record] = await rest<{ status: string }[]>(imports + "&id=eq." + id);
     check(record);
@@ -182,6 +191,54 @@ async function handle(req: IncomingMessage, op: string) {
       return { ok: true };
     }
     check(record.status === "complete");
+    if (op === "investigate") {
+      const { index, inquiry } = payload;
+      check(
+        typeof index === "number" &&
+          Number.isSafeInteger(index) &&
+          index >= 0 &&
+          index < 10000 &&
+          validInquiry(inquiry),
+      );
+      const [line] = await rest<OrderLine[]>(
+        "cfr_lines?import_id=eq." +
+          id +
+          "&order=order_id,line_id&limit=1&offset=" +
+          index,
+      );
+      check(line && (line.open > 0 || line.closed_short > 0));
+      if (!advisor)
+        return { error: "AI is not configured. Use the scenario guide." };
+      if (!allowRequest(t))
+        return { error: "Workspace limit reached. Try again in one minute." };
+      let plan;
+      try {
+        plan = await advisor.plan(
+          {
+            ordered: line.ordered,
+            delivered: line.delivered,
+            open: line.open,
+            closed_short: line.closed_short,
+          },
+          inquiry,
+        );
+      } catch {
+        return {
+          error:
+            "The AI service could not return a complete plan. Retry or use the scenario guide.",
+        };
+      }
+      check(
+        sessions.get(key) === session &&
+          session.expires > Date.now() &&
+          (
+            await rest<unknown[]>(
+              imports + "&id=eq." + id + "&status=eq.complete",
+            )
+          ).length === 1,
+      );
+      return { plan };
+    }
     const lines: unknown[] = [];
     for (;;) {
       const page = await rest<unknown[]>(
@@ -201,7 +258,12 @@ async function handle(req: IncomingMessage, op: string) {
           )
         ).length,
     );
-    return { lines };
+    return {
+      lines,
+      advisor: advisor
+        ? { provider: advisor.provider, model: advisor.model }
+        : null,
+    };
   }
   check(
     typeof name === "string" &&
