@@ -129,3 +129,63 @@
 .lab h2:focus-visible {
   outline-offset: 6px;
 }
+.archive,
+.reviews,
+.related {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+}
+.lab .archive button {
+  width: 100%;
+  margin: 6px 0;
+}
+.saved {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.saved b,
+.lab [role="status"] {
+  color: #006657;
+}
+.saved button:last-child,
+.lab [role="alert"] {
+  color: #a52e13;
+}
+.lab textarea {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #7185a1;
+  border-radius: 8px;
+  resize: vertical;
+  font:
+    400 16px/1.45 Inter,
+    Arial,
+    sans-serif;
+  margin-top: 6px;
+}
+.reviews label {
+  margin-top: 12px;
+}
+.lab .related {
+  background: #f2f4ff;
+  padding: 16px;
+}
+.lab .related h3 {
+  margin-top: 0;
+}
+.lab button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.lab .archive button {
+  display: grid;
+  text-align: left;
+  gap: 4px;
+}
+.archive button span:last-child {
+  font-size: 12px;
+  font-weight: 450;
+}

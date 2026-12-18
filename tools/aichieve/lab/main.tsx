@@ -6,6 +6,8 @@ import type {
   Result,
 } from "../../../src/evidence/contract.ts";
 import type { Investigation } from "../../../server/investigate.ts";
+import type { Entry, Lesson, Review } from "../../../server/memory.ts";
+import { Related, Reviews } from "./reviews.tsx";
 import mark from "../../../src/mark.svg";
 import "../../../src/style.css";
 import "./lab.css";
@@ -29,10 +31,62 @@ function Lab() {
   const [mode, setMode] = useState("full");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [token, setToken] = useState("");
+  const [saved, setSaved] = useState("");
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [notice, setNotice] = useState("");
   const version = useRef(0);
   const title = useRef<HTMLHeadingElement>(null);
+  async function memory(action: string, id = "", review?: unknown) {
+    if (loading) return;
+    const ticket = ++version.current;
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/memory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, id, order, mode, token, review }),
+      });
+      if (!response.ok) throw Error();
+      const next = await response.json();
+      if (ticket !== version.current) return;
+      setEntries(next.entries);
+      if (action === "delete") {
+        await load(order, mode);
+        setNotice("Saved case and reviews deleted.");
+        return;
+      }
+      setReport(next.report);
+      setSaved(next.id);
+      setReviews(next.reviews);
+      setLessons([]);
+      setOrder(next.report.data.line.order_id);
+      setNotice(
+        action === "review"
+          ? "Review added."
+          : action === "save"
+            ? "Evidence saved and replay verified."
+            : "Replay verified from saved evidence.",
+      );
+      if (action === "replay") title.current?.focus();
+    } catch {
+      if (ticket === version.current)
+        setError("Could not verify the saved case. Refresh and retry.");
+    } finally {
+      if (ticket === version.current) setLoading(false);
+    }
+  }
   async function load(id: string, scope: string, ai = false) {
     const ticket = ++version.current;
+    setSaved("");
+    setReviews([]);
+    setLessons([]);
+    setToken("");
+    setNotice("");
     setOrder(id);
     setMode(scope);
     setLoading(true);
@@ -44,7 +98,11 @@ function Lab() {
         { method: "POST" },
       );
       if (!response.ok) throw Error();
-      const next: Result<Investigation> = await response.json();
+      const next: Result<Investigation> & {
+        entries: Entry[];
+        token: string;
+        lessons: Lesson[];
+      } = await response.json();
       if (ticket !== version.current) return;
       if (next.status !== "OK") {
         setReport(undefined);
@@ -52,6 +110,9 @@ function Lab() {
         return;
       }
       setReport(next);
+      setEntries(next.entries);
+      setToken(next.token);
+      setLessons(next.lessons);
     } catch {
       if (ticket === version.current)
         setError("Request unavailable. Choose a line to retry.");
@@ -96,7 +157,7 @@ function Lab() {
             {dashboard?.work.map(({ line: l }) => (
               <button
                 key={l.order_id}
-                aria-pressed={order === l.order_id}
+                aria-pressed={!saved && order === l.order_id}
                 onClick={() => {
                   void load(l.order_id, mode);
                   title.current?.focus();
@@ -116,13 +177,35 @@ function Lab() {
                 <option value="orders">Orders only</option>
               </select>
             </label>
-            <p>Change the evidence to see which conclusions still hold.</p>
+            <p>
+              {saved
+                ? "Changing this selection returns to current evidence."
+                : "Change the evidence to see which conclusions still hold."}
+            </p>
+            <div className="archive">
+              <h3>Saved evidence ({entries.length})</h3>
+              <p>Local storage · 30 days from save</p>
+              {entries.map((entry) => (
+                <button
+                  disabled={loading}
+                  key={entry.id}
+                  aria-pressed={saved === entry.id}
+                  onClick={() => void memory("replay", entry.id)}
+                >
+                  <span>
+                    Replay {entry.orderId} · {entry.evidenceLabel}
+                  </span>
+                  <span>{new Date(entry.created).toLocaleString()}</span>
+                </button>
+              ))}
+            </div>
           </aside>
           <article aria-busy={loading}>
             <h2 tabIndex={-1} ref={title}>
               {order}
               {data ? " · Line " + data.line.line_id : ""}
             </h2>
+            {notice && <p role="status">{notice}</p>}
             {error && <p role="alert">{error}</p>}
             {loading && <p role="status">Checking evidence…</p>}
             {data && report && (
@@ -131,6 +214,38 @@ function Lab() {
                   SKU {data.line.sku} · DC {data.line.dc} · Requested{" "}
                   <time>{data.line.requested_date}</time>
                 </p>
+                {saved ? (
+                  <div className="saved">
+                    <b>
+                      Frozen evidence ·{" "}
+                      {entries.find((e) => e.id === saved)?.hash.slice(0, 12)}
+                    </b>
+                    <button
+                      disabled={loading}
+                      onClick={() => void load(order, mode)}
+                    >
+                      Return to current case
+                    </button>
+                    <button
+                      disabled={loading}
+                      onClick={() => {
+                        if (
+                          confirm("Delete this local case and all its reviews?")
+                        )
+                          void memory("delete", saved);
+                      }}
+                    >
+                      Delete saved case
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    disabled={loading || !token}
+                    onClick={() => void memory("save")}
+                  >
+                    Save evidence
+                  </button>
+                )}
                 <div
                   className={data.unresolved ? "finding pending" : "finding"}
                   aria-live="polite"
@@ -187,6 +302,16 @@ function Lab() {
                     </details>
                   </>
                 )}
+                <Related lessons={lessons} />
+                {saved && (
+                  <Reviews
+                    key={saved + ":" + reviews.length}
+                    data={data}
+                    reviews={reviews}
+                    busy={loading}
+                    submit={(review) => void memory("review", saved, review)}
+                  />
+                )}
                 <h3>Successful controls</h3>
                 {data.controls.map(({ line: l }) => (
                   <p key={JSON.stringify([l.order_id, l.line_id])}>
@@ -202,10 +327,10 @@ function Lab() {
                     Mapping {report.meta.mappingVersion} · Cutoff{" "}
                     {report.meta.cutoffUtc}
                   </p>
-                  {data.citations.map((c) => (
+                  {data.citations.map((c, i) => (
                     <div className="record" key={c.kind + c.key}>
                       <b>
-                        {c.kind} · {c.key}
+                        {i + 1}. {c.kind} · {c.key}
                       </b>
                       <p>{c.detail}</p>Effective {c.effectiveAt} · Visible{" "}
                       {c.firstVisibleAt}
@@ -213,7 +338,7 @@ function Lab() {
                   ))}
                 </details>
                 <p>{data.calls} evidence calls · Read-only</p>
-                {dashboard?.model && (
+                {!saved && dashboard?.model && (
                   <>
                     <p>
                       Send synthetic totals, replay summary, control count and

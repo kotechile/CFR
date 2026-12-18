@@ -98,8 +98,15 @@ export type ModelEvidence = {
 
 // Deterministic retrieval owns all source selection and cutoffs. A model may
 // suggest a test, never a record key, SQL statement, or operational action.
+export type CaseProvider = Pick<
+  EvidenceProvider,
+  | "getOrderSnapshot"
+  | "getOrderLifecycle"
+  | "getFulfillmentEvents"
+  | "getComparableControls"
+>;
 export async function investigate(
-  provider: EvidenceProvider,
+  provider: CaseProvider,
   request: Request,
   item: Item,
   options?: { advisor: Advisor; inquiry: Inquiry },
