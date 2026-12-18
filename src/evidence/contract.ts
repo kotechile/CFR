@@ -29,6 +29,13 @@ export type LifecycleEvent = Clock &
   Item & {
     revision: string;
     scheduleId: string;
+    sku: string;
+    dc: string;
+    requestedDate: string;
+    status: string;
+    reason: string;
+    coverage: Coverage;
+    extractAsOf: string;
     event: string;
     requested: number;
     confirmed: number;
@@ -38,7 +45,15 @@ export type LifecycleEvent = Clock &
 export type FulfillmentEvent = Clock &
   Item & {
     eventId: string;
-    stage: string;
+    deliveryId: string;
+    deliveryLineId: string;
+    reason: string;
+    stage:
+      | "DELIVERY_CREATED"
+      | "PICK"
+      | "GOODS_ISSUE"
+      | "CLOSE_SHORT"
+      | "CLOSE_COMPLETE";
     quantity: number;
     unit: string;
     reverses: string | null;
@@ -77,6 +92,7 @@ export type Capability =
   | "getServiceSummary"
   | "listTopExposures"
   | "getComparableControls"
+  | "getOrderSnapshot"
   | "getOrderLifecycle"
   | "getFulfillmentEvents";
 export type Capabilities = Record<Capability, "CONNECTED" | "NOT_CONNECTED">;
@@ -94,6 +110,7 @@ export interface EvidenceProvider {
     item: Item,
     limit?: number,
   ): Promise<Result<Observation[]>>;
+  getOrderSnapshot(request: Request, item: Item): Promise<Result<Observation>>;
   getOrderLifecycle(
     request: Request,
     item: Item,

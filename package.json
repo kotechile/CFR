@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests tools server pilot",
     "test": "node --experimental-strip-types --test tests/*.test.ts tests/*.test.mjs && node --experimental-strip-types tools/aichieve/check.mjs ./tools/aichieve/adapter.mjs",
+    "demo:replay": "node --experimental-strip-types tools/aichieve/replay.ts",
     "demo:evidence": "node --experimental-strip-types tools/aichieve/evidence.ts",
     "test:ui": "node tests/ui.mjs",
     "build:pilot": "vite build pilot --base /pilot/ --outDir ../artifacts/pilot --emptyOutDir",

@@ -64,7 +64,11 @@ function csv(data: Uint8Array): string[][] {
   throw new ImportError("Invalid UTF-8 CSV. Check quoting and record size.");
 }
 
-export function parseFile(name: string, data: Uint8Array): ParsedFile {
+export function parseFile(
+  name: string,
+  data: Uint8Array,
+  mode: "orders" | "fulfillment" = "orders",
+): ParsedFile {
   check(
     data.length > 0 && data.length <= limits.bytes,
     "File must be between 1 byte and 5 MiB.",
@@ -89,10 +93,14 @@ export function parseFile(name: string, data: Uint8Array): ParsedFile {
       record.length === records[0].length,
       "Row " + (i + 1) + ": column count differs from header.",
     );
-    return record.map((cell) => {
+    return record.map((cell, column) => {
       const value = cell.trim();
       check(
-        !/^[=+@-]/.test(value),
+        !/^[=+@-]/.test(value) ||
+          (mode === "fulfillment" &&
+            i > 0 &&
+            records[0][column] === "event_qty" &&
+            /^-\d+$/.test(value)),
         "Row " + (i + 1) + ": formula-like values are not allowed.",
       );
       check(
