@@ -1,3 +1,11 @@
+import {
+  connect,
+  inspect,
+  saved,
+  lessons,
+  type Bundle,
+  type Attachment,
+} from "./evidence.ts";
 import { createServer, type IncomingMessage } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -166,14 +174,23 @@ async function handle(req: IncomingMessage, op: string) {
   check(workspaces.length > 0);
   const payload = await input(
     req,
-    ["inspect", "preview", "commit"].includes(op) ? 7200000 : 4096,
+    op === "evidence"
+      ? 14200000
+      : ["inspect-history", "inspect", "preview", "commit"].includes(op)
+        ? 7200000
+        : 4096,
   );
   const { tenant: t, id, name, data, mapping } = payload;
   uuid(t);
   check(workspaces.some((w) => w.id === t));
   const imports = "cfr_imports?select=id,name,status,created_at&tenant=eq." + t;
   if (op === "list") return rest(imports + "&order=created_at.desc");
-  if (op === "delete" || op === "export" || op === "investigate") {
+  if (
+    ["cases", "evidence", "inspect-history"].includes(op) ||
+    op === "delete" ||
+    op === "export" ||
+    op === "investigate"
+  ) {
     uuid(id);
     const [record] = await rest<{ status: string }[]>(imports + "&id=eq." + id);
     check(record);
@@ -191,6 +208,82 @@ async function handle(req: IncomingMessage, op: string) {
       return { ok: true };
     }
     check(record.status === "complete");
+    const active = () =>
+      sessions.get(key) === session && session.expires > Date.now();
+    async function verify() {
+      check(
+        active() &&
+          (
+            await rest<unknown[]>(
+              imports + "&id=eq." + id + "&status=eq.complete",
+            )
+          ).length === 1,
+      );
+    }
+    if (op === "inspect-history")
+      return inspect(
+        payload.kind as "confirmations" | "fulfillment",
+        payload.file as Attachment,
+      );
+    if (op === "cases") {
+      const { action, cid, review } = payload;
+      const filter = "cfr_cases?import_id=eq." + id;
+      if (action === "list") {
+        const { order_id, line_id } = payload;
+        check(typeof order_id === "string" && typeof line_id === "string");
+        const eq = (s: string) => encodeURIComponent(s);
+        return rest(
+          filter +
+            "&order_id=eq." +
+            eq(order_id) +
+            "&line_id=eq." +
+            eq(line_id) +
+            "&select=id,order_id,line_id,created_at,expires_at&order=created_at.desc&limit=100",
+        );
+      }
+      uuid(cid);
+      if (action === "delete") {
+        check(
+          (
+            await call(
+              "rest",
+              filter + "&id=eq." + cid,
+              jwt,
+              undefined,
+              "DELETE",
+            )
+          ).ok,
+        );
+        return { ok: true };
+      }
+      check(action === "review" || action === "replay");
+      if (action === "review") {
+        const r = review as Record<string, unknown>;
+        check(
+          r &&
+            typeof r.note === "string" &&
+            r.note.trim() &&
+            r.note.length <= 500 &&
+            Number.isSafeInteger(r.citation) &&
+            Number.isSafeInteger(r.previous),
+        );
+        await rest("rpc/cfr_review", {
+          iid: id,
+          cid,
+          prev: r.previous,
+          k: r.kind,
+          msg: r.note.trim(),
+          ref: r.citation,
+        }).catch(() => {
+          throw new ImportError(
+            "Review unavailable or changed. Reopen the saved case before retrying.",
+          );
+        });
+      }
+      const result = await saved(rest, t, id, cid);
+      await verify();
+      return result;
+    }
     if (op === "investigate") {
       const { index, inquiry } = payload;
       check(
@@ -239,9 +332,9 @@ async function handle(req: IncomingMessage, op: string) {
       );
       return { plan };
     }
-    const lines: unknown[] = [];
+    const lines: OrderLine[] = [];
     for (;;) {
-      const page = await rest<unknown[]>(
+      const page = await rest<OrderLine[]>(
         "cfr_lines?import_id=eq." +
           id +
           "&order=order_id,line_id&limit=500&offset=" +
@@ -258,6 +351,58 @@ async function handle(req: IncomingMessage, op: string) {
           )
         ).length,
     );
+    if (op === "evidence") {
+      const { action, index, inquiry, token } = payload;
+      const source = connect(t, id, lines, payload.bundle as Bundle, active);
+      if (action === "attach")
+        return {
+          matched: source.matched,
+          cutoff: source.request.cutoffUtc,
+          source: source.request.source,
+        };
+      check(
+        typeof index === "number" &&
+          Number.isSafeInteger(index) &&
+          lines[index],
+      );
+      const { order_id, line_id } = lines[index];
+      const item = { order_id, line_id };
+      check(action === "run" || action === "save" || action === "ask");
+      await verify();
+      let options;
+      if (action === "ask") {
+        check(advisor && validInquiry(inquiry));
+        if (!allowRequest(t))
+          throw new ImportError(
+            "Workspace limit reached. Retry in one minute.",
+          );
+        options = { advisor, inquiry };
+      }
+      const result = await source.run(item, options);
+      await verify();
+      if (action === "save") {
+        if (result.token !== token)
+          throw new ImportError(
+            "Evidence changed. Run the investigation again.",
+          );
+        const body = JSON.stringify(result.packet);
+        if (Buffer.byteLength(body) > 2097152)
+          throw new ImportError(
+            "Evidence exceeds 2 MiB. Reduce the selection.",
+          );
+        const cid = await rest<string>("rpc/cfr_freeze", {
+          iid: id,
+          oid: order_id,
+          lid: line_id,
+          fingerprint: token,
+          body,
+        });
+        return { cid };
+      }
+      const related = await lessons(rest, id, item);
+      await verify();
+      return { report: result.report, token: result.token, related };
+    }
     return {
       lines,
       advisor: advisor

@@ -16,6 +16,7 @@ COPY --from=build /app/node_modules/ node_modules/
 COPY --from=build /app/dist/ dist/
 COPY --from=build /app/artifacts/pilot/ artifacts/pilot/
 COPY --from=build /app/src/domain.ts /app/src/import.ts /app/src/investigation.ts src/
+COPY --from=build /app/src/evidence/ src/evidence/
 COPY --from=build /app/server/ server/
 USER node
 EXPOSE 8080

@@ -202,7 +202,7 @@ export default function Pilot() {
   function remove(record: ImportRecord) {
     if (
       !window.confirm(
-        "Delete the original file and all imported rows for “" +
+        "Delete the original file, imported rows, saved cases and reviews for “" +
           record.name +
           "”? This cannot be undone.",
       )
@@ -569,6 +569,17 @@ export default function Pilot() {
                                             ...item,
                                             lines,
                                             advisor,
+                                            api: (op, fields) =>
+                                              post(
+                                                op,
+                                                {
+                                                  ...fields,
+                                                  tenant,
+                                                  id: item.id,
+                                                },
+                                                session?.token,
+                                              ),
+                                            readFile,
                                             ask: (index, inquiry) =>
                                               post(
                                                 "investigate",

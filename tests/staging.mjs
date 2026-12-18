@@ -1,3 +1,4 @@
+import { fixture as historyFixture } from "./replay-fixture.ts";
 // Explicit opt-in, ephemeral synthetic users. SQL is used only to set up,
 // revoke, independently verify and clean up fixtures, never to import.
 import { randomUUID } from "node:crypto";
@@ -61,6 +62,9 @@ function request(
       method,
       headers: {
         origin,
+        ...(method === "DELETE" && port === 54102
+          ? { Prefer: "return=representation" }
+          : {}),
         "Content-Type": Buffer.isBuffer(body)
           ? "application/octet-stream"
           : "application/json",
@@ -98,6 +102,34 @@ async function isolated(actor, target) {
   const filter = "cfr_lines?import_id=eq." + id;
   await denied(rest(jwt, "cfr_imports?tenant=eq." + tenant), "list metadata");
   await denied(rest(jwt, filter), "read rows");
+  await denied(rest(jwt, "cfr_cases?import_id=eq." + id), "read evidence");
+  await denied(
+    rest(jwt, "cfr_reviews?case_id=eq." + target.cid),
+    "read review",
+  );
+  await denied(
+    app("cases", key, { tenant, id, cid: target.cid, action: "replay" }),
+    "replay case",
+  );
+  await denied(
+    app("evidence", key, { tenant, id, action: "run" }),
+    "investigate history",
+  );
+  await denied(
+    rest(jwt, "rpc/cfr_review", {
+      iid: id,
+      cid: target.cid,
+      prev: 2,
+      k: "Check",
+      msg: "blocked",
+      ref: 0,
+    }),
+    "append review",
+  );
+  await denied(
+    rest(jwt, "cfr_cases?id=eq." + target.cid, undefined, "DELETE"),
+    "delete evidence",
+  );
   await denied(
     rest(jwt, "rpc/cfr_begin", {
       t: tenant,
@@ -252,6 +284,52 @@ async function browserRun(person, width) {
     }
     await shot("investigation");
     await page.keyboard.press("Escape");
+    await page.locator(".history > summary").click();
+    const history = historyFixture();
+    const confirmRows = [
+      history.confirmations[0].replace("source_system", "ERP"),
+      "DEMO,DEMO001,10,01,1,FIRST_CHECK,2026-01-01T00:00:00Z,2026-01-01T00:01:00Z,SKU01,EAST,CS,1000,2026-01-10,750,2026-01-10,ACTIVE,UNKNOWN,COMPLETE,2026-01-12T00:00:00Z",
+    ];
+    const events = [
+      history.fulfillment[0],
+      "DEMO,DEMO001,10,E1,D1,10,DELIVERY_CREATED,750,CS,2026-01-09T12:00:00Z,2026-01-09T12:01:00Z,UNKNOWN,",
+    ];
+    const attach = async (label, rows) =>
+      page.getByLabel(label).setInputFiles({
+        name: "test.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(rows.join("\n")),
+      });
+    await attach("Confirmation history", confirmRows);
+    await page.getByLabel("source_system").selectOption("ERP");
+    await attach("Fulfillment history (optional)", events);
+    await page.getByLabel("Fulfillment history is complete").waitFor();
+    await page.getByLabel("Orders and histories").check();
+    await click("Attach history");
+    await page.getByText(/History attached/).waitFor();
+    await page.locator(".case-row").focus();
+    await page.keyboard.press("Enter");
+    await click("Run investigation");
+    await page.getByText(/750 confirmed on time/).waitFor();
+    await page.getByText("50 cases unresolved").waitFor();
+    await shot("evidence");
+    await click("Save evidence");
+    await page.getByLabel("Analyst note").fill("Check the delivery");
+    await click("Add review");
+    await page.getByText(/Check v1/).waitFor();
+    await page.getByLabel("Review type").selectOption("Correction");
+    await page.getByLabel("Analyst note").fill("Check the first promise");
+    await click("Add review");
+    await page.getByText(/Correction v2/).waitFor();
+    await shot("reviews");
+    await page.keyboard.press("Escape");
+    await click("← Import history");
+    await click("Analyze import");
+    await page.locator(".case-row").click();
+    await click("Saved cases");
+    await page.getByRole("button", { name: /^Replay / }).click();
+    await page.getByText(/Correction v2/).waitFor();
+    await page.keyboard.press("Escape");
     await click("← Import history");
     const download = page.waitForEvent("download");
     await click("Export JSON");
@@ -333,6 +411,24 @@ try {
     await browserRun(p, p === a ? 1440 : 390);
     const [saved] = await ok(app("list", p.key, { tenant }), "history");
     p.id = saved.id;
+    const [entry] = await ok(
+      rest(p.jwt, "cfr_cases?select=id&import_id=eq." + p.id),
+      "saved case",
+    );
+    p.cid = entry.id;
+    const conflict = await app("cases", p.key, {
+      tenant,
+      id: p.id,
+      action: "review",
+      cid: p.cid,
+      review: {
+        previous: 1,
+        kind: "Correction",
+        note: "obsolete",
+        citation: 0,
+      },
+    });
+    assert.equal(conflict.status, 400);
     assert.equal((await ok(app("commit", p.key, payload), "retry")).id, p.id);
     assert.equal(
       (await ok(app("export", p.key, { tenant, id: p.id }), "export")).lines
@@ -354,6 +450,10 @@ try {
     assert.equal(
       await (await storage(p.jwt, bucket + "/" + p.tenant + "/" + p.id)).text(),
       fixture,
+    );
+    assert.equal(
+      (await ok(rest(p.jwt, "cfr_reviews"), "preserved reviews")).length,
+      2,
     );
     assert.equal((await ok(rest(p.jwt, "cfr_lines"), "own lines")).length, 2);
   }
@@ -400,6 +500,7 @@ try {
       denied,
     });
   }
+  await exerciseHistory(a);
   const pending = await ok(
     rest(a.jwt, "rpc/cfr_begin", {
       t: a.tenant,
@@ -484,5 +585,83 @@ try {
       people.map((p) => "'" + p.uid + "'").join(",") +
       ");commit;",
   );
-  console.log("synthetic users, tenants and imports removed");
+  for (const p of people)
+    if (p.cid)
+      assert.equal(
+        sql("select count(*) from cfr_reviews where case_id='" + p.cid + "'"),
+        "0",
+      );
+  console.log("synthetic users, tenants, imports and reviews removed");
+}
+
+async function exerciseHistory({ tenant, key, jwt }) {
+  const f = historyFixture();
+  const make = (rows) => ({
+    name: "sample.csv",
+    data: Buffer.from(rows.join("\n")).toString("base64"),
+    mapping: Object.fromEntries(rows[0].split(",").map((k) => [k, k])),
+  });
+  const { id } = await ok(
+    app("commit", key, { tenant, ...make(f.orders) }),
+    "five orders",
+  );
+  const bundle = {
+    confirmations: make(f.confirmations),
+    fulfillment: make(f.fulfillment),
+    attested: true,
+    complete: true,
+  };
+  const run = (index, action = "run", token) =>
+    app("evidence", key, { tenant, id, index, bundle, action, token });
+  const stages = ["INITIAL_GAP", "REDUCED", "LATE", "PICK_GAP"];
+  for (const [i, stage] of stages.entries()) {
+    const result = await ok(run(i), "replay sample");
+    assert.deepEqual(result.report.data.allocations, [{ stage, cases: 40 }]);
+    assert.equal(result.report.data.controls.length, 1);
+    if (i === 0) {
+      assert.equal((await run(i, "save", "changed")).status, 400);
+      const { cid } = await ok(run(i, "save", result.token), "freeze sample");
+      assert.equal(
+        (await ok(run(i, "save", result.token), "save retry")).cid,
+        cid,
+      );
+      await ok(
+        app("cases", key, {
+          tenant,
+          id,
+          cid,
+          action: "review",
+          review: {
+            kind: "Counterexample",
+            previous: 0,
+            note: "Verify first check",
+            citation: 1,
+          },
+        }),
+        "counterexample",
+      );
+    } else assert.equal(result.related[0].review.kind, "Counterexample");
+  }
+  const [entry] = await ok(
+    rest(jwt, "cfr_cases?select=id&import_id=eq." + id),
+    "sample saved",
+  );
+  assert.match(entry.id, /^[0-9a-f-]{36}$/);
+  sql(
+    "update cfr_cases set expires_at=now()-interval '1 hour' where id='" +
+      entry.id +
+      "' and import_id='" +
+      id +
+      "'",
+  );
+  await denied(rest(jwt, "cfr_cases?id=eq." + entry.id), "expired case");
+  await denied(
+    rest(jwt, "cfr_reviews?case_id=eq." + entry.id),
+    "expired reviews",
+  );
+  assert.deepEqual((await ok(run(1), "expiration")).related, []);
+  await ok(app("delete", key, { tenant, id }), "delete sample");
+  console.log(
+    "Four failure stages, successful control, related review, stale save, idempotence and expiry passed",
+  );
 }

@@ -10,6 +10,8 @@ function snapshot(tenant) {
   'workspaces',(select jsonb_agg(w) from cfr_workspaces w where w.id='${tenant}'),
   'members',(select jsonb_agg(m) from cfr_members m where m.tenant='${tenant}'),
   'imports',(select jsonb_agg(i order by i.id) from cfr_imports i where i.tenant='${tenant}'),
+  'cases',(select jsonb_agg(c order by c.id) from cfr_cases c join cfr_imports i on i.id=c.import_id where i.tenant='${tenant}'),
+  'reviews',(select jsonb_agg(r order by r.case_id,r.version) from cfr_reviews r join cfr_cases c on c.id=r.case_id join cfr_imports i on i.id=c.import_id where i.tenant='${tenant}'),
   'lines',(select jsonb_agg(l order by l.import_id,l.order_id,l.line_id) from cfr_lines l join cfr_imports i on i.id=l.import_id where i.tenant='${tenant}'));`;
 }
 
@@ -20,6 +22,15 @@ function restoreDb({ host, stack, source, rows }) {
     new URL("../supabase/migrations/202612160001_pilot.sql", import.meta.url),
     "utf8",
   );
+  // The disposable restore has no scheduler. Restore the data schema only.
+  const evidence =
+    readFileSync(
+      new URL(
+        "../supabase/migrations/202612180001_evidence.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ).split("create extension if not exists pg_cron;")[0] + "commit;";
   const encoded = Buffer.from(JSON.stringify(rows)).toString("base64");
   const input = `
  create role anon;
@@ -32,9 +43,10 @@ function restoreDb({ host, stack, source, rows }) {
  create table storage.objects(bucket_id text,name text);
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
  ${migration}
+ ${evidence}
  begin;
  create temp table archive as select convert_from(decode('${encoded}','base64'),'UTF8')::jsonb as data;
- ${["workspaces", "members", "imports", "lines"].map((k) => `insert into public.cfr_${k} select r.* from archive a cross join lateral jsonb_populate_recordset(null::public.cfr_${k},a.data->'${k}') r;`).join("\n")}
+ ${["workspaces", "members", "imports", "lines", "cases", "reviews"].map((k) => `insert into public.cfr_${k} select r.* from archive a cross join lateral jsonb_populate_recordset(null::public.cfr_${k},a.data->'${k}') r;`).join("\n")}
  commit;
  ${snapshot(source.tenant)}`;
   const command = `set -eu
@@ -87,6 +99,9 @@ export async function rehearse({
   assert.deepEqual(rows.members, [{ member: uid, tenant }]);
   assert.equal(rows.imports.length, 2);
   assert.equal(rows.lines.length, 4);
+  assert.equal(rows.cases.length, 1);
+  assert.equal(rows.reviews.length, 2);
+  assert.equal(sha(rows.cases[0].packet), rows.cases[0].hash);
   const files = new Map();
   async function download(t, id) {
     const r = await storage(jwt, "cfr-originals/" + t + "/" + id);
@@ -97,7 +112,7 @@ export async function rehearse({
   verifyOriginals(rows, files);
   restoreDb({ host, stack, source, rows });
   console.log(
-    "Isolated PostgreSQL restore matched workspace, membership, batches and lines",
+    "Isolated PostgreSQL restore matched workspace, membership, batches, lines, cases and reviews",
   );
   const target = randomUUID();
   sql(

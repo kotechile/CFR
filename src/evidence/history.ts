@@ -17,6 +17,8 @@ const extra = {
   fulfillment:
     "event_id delivery_id delivery_line_id event_qty reason_code reverses_event_id",
 };
+export const historyColumns = (kind: keyof typeof extra) =>
+  (common + " " + extra[kind]).split(" ");
 type RecordRow = Record<string, string>;
 function number(s: string, signed = false) {
   if (
@@ -126,7 +128,7 @@ export function readHistory(
   cutoff: number,
   quality: Quality,
 ) {
-  const required = (common + " " + extra[kind]).split(" ");
+  const required = historyColumns(kind);
   if (
     file.headers.length !== required.length ||
     required.some((k) => !file.headers.includes(k))

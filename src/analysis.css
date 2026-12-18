@@ -160,3 +160,69 @@
 .advisor p {
   overflow-wrap: anywhere;
 }
+.analysis .history,
+.case-evidence .finding {
+  padding: 16px;
+  background: #eef3ff;
+  border-radius: 10px;
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.analysis summary {
+  font-weight: 700;
+  cursor: pointer;
+  padding: 6px 0;
+}
+.history fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.history input[type="checkbox"] {
+  display: inline;
+  width: 18px;
+  min-height: 18px;
+  vertical-align: middle;
+  accent-color: var(--blue);
+}
+.history .pilot-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.history label,
+.case-evidence label,
+.history select,
+.case-evidence select {
+  min-width: 0;
+  max-width: 100%;
+}
+.case-evidence {
+  overflow-wrap: anywhere;
+}
+.case-evidence textarea {
+  display: block;
+  font: inherit;
+  width: 100%;
+  margin: 6px 0;
+  padding: 8px;
+}
+.case-evidence .record,
+.case-evidence .step {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.case-evidence .step span,
+.case-evidence label {
+  display: block;
+  margin: 5px 0;
+}
+.case-evidence section {
+  margin: 12px 0;
+  min-width: 0;
+  padding: 14px;
+}
+.analysis [role="alert"] {
+  color: #9e290d;
+}

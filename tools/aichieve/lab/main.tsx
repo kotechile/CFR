@@ -7,7 +7,7 @@ import type {
 } from "../../../src/evidence/contract.ts";
 import type { Investigation } from "../../../server/investigate.ts";
 import type { Entry, Lesson, Review } from "../../../server/memory.ts";
-import { Related, Reviews } from "./reviews.tsx";
+import { Findings, Suggestions } from "../../../src/Reviews.tsx";
 import mark from "../../../src/mark.svg";
 import "../../../src/style.css";
 import "./lab.css";
@@ -18,12 +18,6 @@ type Dashboard = {
   model: string | null;
 };
 type Report = Extract<Result<Investigation>, { status: "OK" }>;
-const labels = {
-  INITIAL_GAP: "Initial confirmation gap",
-  REDUCED: "Confirmation reduced",
-  LATE: "Promised after the requested date",
-  PICK_GAP: "Picking gap",
-};
 function Lab() {
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [report, setReport] = useState<Report>();
@@ -130,7 +124,7 @@ function Lab() {
       .catch(() => setError("Unable to open the synthetic orders."));
   }, []);
   const data = report?.data;
-  const proposal = data?.proposal;
+
   return (
     <>
       <header>
@@ -246,98 +240,16 @@ function Lab() {
                     Save evidence
                   </button>
                 )}
-                <div
-                  className={data.unresolved ? "finding pending" : "finding"}
-                  aria-live="polite"
-                >
-                  {data.allocations.map((a) => (
-                    <h3 key={a.stage}>
-                      {labels[a.stage]} · {a.cases} cases
-                    </h3>
-                  ))}
-                  {data.unresolved > 0 && (
-                    <h3>{data.unresolved} cases unresolved</h3>
-                  )}
-                  {data.gaps.map((g) => (
-                    <p key={g}>{g}</p>
-                  ))}
-                  <p>Root cause and preventability remain unverified.</p>
-                </div>
-                <p>Suggested owner · {data.suggestedOwner}</p>
-                <h3>Order history</h3>
-                <p>
-                  {data.line.ordered} ordered · {data.line.delivered} delivered
-                  · {data.line.closed_short} closed short
-                </p>
-                {data.timeline.map((t) => (
-                  <div className="step" key={t.revision}>
-                    <b>{t.effectiveAt.slice(0, 10)}</b>
-                    <span>
-                      {t.onTime} confirmed on time · {t.late} late
-                    </span>
-                  </div>
-                ))}
-                {data.execution && (
-                  <div className="step">
-                    <b>Fulfillment</b>
-                    <span>
-                      {data.execution.created} created · {data.execution.picked}{" "}
-                      picked · {data.execution.issued} issued
-                    </span>
-                  </div>
-                )}
-                {proposal && (
-                  <>
-                    <h3>Next check · {proposal.source}</h3>
-                    <p>{proposal.test}</p>
-                    <details>
-                      <summary>View read-only data request</summary>
-                      <p>
-                        <b>Fields</b> · {proposal.fields}
-                      </p>
-                      <p>
-                        <b>Window</b> · {proposal.window}
-                      </p>
-                      <p>{proposal.scope}</p>
-                    </details>
-                  </>
-                )}
-                <Related lessons={lessons} />
-                {saved && (
-                  <Reviews
-                    key={saved + ":" + reviews.length}
-                    data={data}
-                    reviews={reviews}
-                    busy={loading}
-                    submit={(review) => void memory("review", saved, review)}
-                  />
-                )}
-                <h3>Successful controls</h3>
-                {data.controls.map(({ line: l }) => (
-                  <p key={JSON.stringify([l.order_id, l.line_id])}>
-                    {l.order_id} · Line {l.line_id} · {l.delivered} of{" "}
-                    {l.ordered} delivered · {l.requested_date}
-                  </p>
-                ))}
-                <p>{data.controlStatus}</p>
-                <details>
-                  <summary>Source records ({data.citations.length})</summary>
-                  <p>
-                    {report.meta.source} · Snapshot {report.meta.revision} ·
-                    Mapping {report.meta.mappingVersion} · Cutoff{" "}
-                    {report.meta.cutoffUtc}
-                  </p>
-                  {data.citations.map((c, i) => (
-                    <div className="record" key={c.kind + c.key}>
-                      <b>
-                        {i + 1}. {c.kind} · {c.key}
-                      </b>
-                      <p>{c.detail}</p>Effective {c.effectiveAt} · Visible{" "}
-                      {c.firstVisibleAt}
-                    </div>
-                  ))}
-                </details>
-                <p>{data.calls} evidence calls · Read-only</p>
+                <Findings
+                  report={report}
+                  lessons={lessons}
+                  saved={saved}
+                  reviews={reviews}
+                  loading={loading}
+                  submit={(review) =>
+                    void memory("review", saved || "", review)
+                  }
+                />
                 {!saved && dashboard?.model && (
                   <>
                     <p>
@@ -353,36 +265,7 @@ function Lab() {
                     </button>
                   </>
                 )}
-                {data.model === "UNAVAILABLE" && (
-                  <p>
-                    AI unavailable. The verified observations above remain
-                    available.
-                  </p>
-                )}
-                {data.plan && (
-                  <>
-                    <h3>Unverified AI suggestions</h3>
-                    {Object.entries(data.plan).map(([i, v]) => (
-                      <p key={i}>
-                        <b>
-                          {
-                            (
-                              {
-                                hypothesis: "Possible explanation",
-                                alternative: "Alternative",
-                                nextCheck: "Check first",
-                                source: "Source",
-                                fields: "Evidence",
-                                disproof: "Challenge",
-                              } as Record<string, string>
-                            )[i]
-                          }
-                        </b>{" "}
-                        · {v}
-                      </p>
-                    ))}
-                  </>
-                )}
+                <Suggestions data={data} />
               </>
             )}
           </article>

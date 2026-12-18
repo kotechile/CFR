@@ -1,3 +1,5 @@
+import { History, CaseEvidence } from "./History.tsx";
+import type { Bundle } from "../server/evidence.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OrderLine } from "./import.ts";
 import {
@@ -13,6 +15,8 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const measures = { closed_short: "Closed short", open: "Open" };
 import type { Inquiry, Plan, Advisor } from "../server/advisor.ts";
 export type Snapshot = {
+  api: <T>(op: string, fields: object) => Promise<T>;
+  readFile: (file: File) => Promise<string>;
   name: string;
   created_at: string;
   lines: OrderLine[];
@@ -127,10 +131,12 @@ function Assistant({
 
 function Investigation({
   line: l,
+  bundle,
   file,
   close,
 }: {
   line: OrderLine;
+  bundle?: Bundle;
   file: Snapshot;
   close: () => void;
 }) {
@@ -159,54 +165,59 @@ function Investigation({
       </p>
       <p>
         Source · {file.name} imported{" "}
-        {new Date(file.created_at).toLocaleString()}. Event history and first
-        visibility are unknown.
+        {new Date(file.created_at).toLocaleString()}.{" "}
+        {!bundle && "Attach history to check when the promise changed."}
       </p>
-      <h3>
-        Suggested owner ·{" "}
-        {l.open ? "Fulfillment planner" : "Supply chain analyst"}
-      </h3>
-      <p>
-        {l.open
-          ? "Verify current status and dispatch cutoff before treating open cases as recoverable. "
-          : ""}
-        {l.closed_short > 0 &&
-          "Trace the closed quantity back to the earliest change. "}
-        Preventability is unknown.
-      </p>
-      <label>
-        Explore a scenario
-        <select
-          value={path}
-          onChange={(e) => setPath(e.target.value as keyof typeof checks)}
-        >
-          {Object.entries(checks).map(([key, c]) => (
-            <option key={key} value={key}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Assistant key={path} file={file} line={l} scenario={path} />
-      <div aria-live="polite" className="next-check">
-        <small>Scenario guide</small>
-        <h3>{check.question}</h3>
-        <p>{check.test}</p>
-        <strong>Request · {check.source}</strong>
-        <p>
-          {check.fields}. Include units, effective times and first visible times
-          from order entry through fulfillment or the latest snapshot.
-        </p>
-        <p>
-          Request approved read-only history for this order line and material at
-          its site, plus a comparable successful line. Check related sites only
-          where relevant.
-        </p>
-      </div>
-      <p>
-        Scenario choices guide the next check. They are unsaved and do not
-        establish a cause or connect to any source.
-      </p>
+      <CaseEvidence file={file} line={l} bundle={bundle} />
+      {!bundle && (
+        <>
+          <h3>
+            Suggested owner ·{" "}
+            {l.open ? "Fulfillment planner" : "Supply chain analyst"}
+          </h3>
+          <p>
+            {l.open
+              ? "Verify current status and dispatch cutoff before treating open cases as recoverable. "
+              : ""}
+            {l.closed_short > 0 &&
+              "Trace the closed quantity back to the earliest change. "}
+            Preventability is unknown.
+          </p>
+          <label>
+            Explore a scenario
+            <select
+              value={path}
+              onChange={(e) => setPath(e.target.value as keyof typeof checks)}
+            >
+              {Object.entries(checks).map(([key, c]) => (
+                <option key={key} value={key}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Assistant key={path} file={file} line={l} scenario={path} />
+          <div aria-live="polite" className="next-check">
+            <small>Scenario guide</small>
+            <h3>{check.question}</h3>
+            <p>{check.test}</p>
+            <strong>Request · {check.source}</strong>
+            <p>
+              {check.fields}. Include units, effective times and first visible
+              times from order entry through fulfillment or the latest snapshot.
+            </p>
+            <p>
+              Request approved read-only history for this order line and
+              material at its site, plus a comparable successful line. Check
+              related sites only where relevant.
+            </p>
+          </div>
+          <p>
+            Scenario choices guide the next check. They are unsaved and do not
+            establish a cause or connect to any source.
+          </p>
+        </>
+      )}{" "}
     </dialog>
   );
 }
@@ -218,6 +229,7 @@ export default function Analysis({
   file: Snapshot;
   back: () => void;
 }) {
+  const [bundle, setBundle] = useState<Bundle>();
   const [dimension, setDimension] = useState<Dimension>("sku");
   const [measure, setMeasure] = useState<Measure>(() =>
     file.lines.some((l) => l.closed_short) ? "closed_short" : "open",
@@ -249,6 +261,7 @@ export default function Analysis({
         {file.name} · {new Date(file.created_at).toLocaleString()} · Synthetic
         pilot
       </p>
+      <History file={file} attach={setBundle} />{" "}
       <div className="filters">
         <label>
           Search lines
@@ -378,7 +391,12 @@ export default function Analysis({
         </section>
       </div>
       {line && (
-        <Investigation file={file} line={line} close={() => setLine(null)} />
+        <Investigation
+          bundle={bundle}
+          file={file}
+          line={line}
+          close={() => setLine(null)}
+        />
       )}
     </main>
   );
