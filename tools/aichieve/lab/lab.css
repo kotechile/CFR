@@ -1,0 +1,131 @@
+.lab {
+  padding: 28px 0 60px;
+  font-variant-numeric: tabular-nums;
+}
+.lab h1 {
+  font-size: clamp(34px, 4vw, 48px);
+  margin: 0 0 10px;
+}
+.lab p {
+  margin: 6px 0 12px;
+  font-size: 15px;
+}
+.lab h2 {
+  font-size: 23px;
+  margin: 0 0 12px;
+}
+.lab h3 {
+  font-size: 18px;
+  margin: 22px 0 6px;
+}
+.split {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin-top: 26px;
+}
+.lab article,
+.lab aside {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: clamp(16px, 2.4vw, 30px);
+  overflow-wrap: anywhere;
+}
+.lab aside {
+  padding: 18px;
+}
+.lab aside button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  margin: 6px 0;
+  padding: 12px;
+}
+.lab aside button[aria-pressed="true"] {
+  background: var(--blue);
+  color: white;
+}
+.lab label {
+  display: block;
+  margin-top: 24px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.lab select {
+  display: block;
+  color: inherit;
+  background: white;
+  width: 100%;
+  padding: 12px 5px;
+  margin-top: 6px;
+  border: 1px solid #7185a1;
+  border-radius: 8px;
+  font: inherit;
+}
+.lab .finding {
+  background: #e8f7f3;
+  color: #005d52;
+  padding: 16px;
+  margin: 16px 0;
+  border-left: 4px solid #007865;
+}
+.lab .finding h3,
+.lab .finding p {
+  margin: 0;
+}
+.lab summary {
+  padding: 12px 0;
+  color: var(--blue);
+  font-weight: 650;
+  cursor: pointer;
+}
+.lab details,
+.step,
+.record {
+  border-top: 1px solid var(--line);
+}
+.step,
+.record {
+  padding: 10px 0;
+  font-size: 14px;
+}
+.step {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 6px;
+}
+@media (max-width: 740px) {
+  .split,
+  .step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .split {
+    gap: 14px;
+  }
+  .lab aside button {
+    display: inline-flex;
+    width: 48%;
+    margin: 1%;
+    font-size: 13px;
+    padding: 10px 6px;
+  }
+  .lab label {
+    margin-top: 12px;
+  }
+  .lab select {
+    font-size: 16px;
+  }
+}
+.lab time {
+  white-space: nowrap;
+}
+.lab .pending {
+  color: #854414;
+  background: #fff5e7;
+  border-color: #b75d11;
+}
+.lab h2:focus-visible {
+  outline-offset: 6px;
+}

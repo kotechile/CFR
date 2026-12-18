@@ -103,7 +103,10 @@ export function fixture() {
   }
   return { orders, confirmations, fulfillment };
 }
-export function pilot(files = fixture()) {
+export function pilot(
+  files = fixture(),
+  mode: "full" | "orders" | "confirmations" = "full",
+) {
   function file(rows: string[]) {
     return {
       name: "synthetic.csv",
@@ -122,8 +125,8 @@ export function pilot(files = fixture()) {
     authorized: (s) => s.workspace === "north" && s.source === "ERP1",
     file: file(files.orders),
     histories: {
-      confirmations: file(files.confirmations),
-      fulfillment: file(files.fulfillment),
+      confirmations: mode === "orders" ? undefined : file(files.confirmations),
+      fulfillment: mode === "full" ? file(files.fulfillment) : undefined,
     },
   });
 }

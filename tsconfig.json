@@ -18,6 +18,7 @@
     "src",
     "tests",
     "server",
-    "pilot"
+    "pilot",
+    "tools/aichieve"
   ]
 }

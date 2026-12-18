@@ -16,7 +16,7 @@ type PromiseState = {
   total: number;
   effectiveAt: string;
 };
-type Stage = "INITIAL_GAP" | "REDUCED" | "LATE" | "PICK_GAP";
+export type Stage = "INITIAL_GAP" | "REDUCED" | "LATE" | "PICK_GAP";
 type Allocation = { stage: Stage; cases: number };
 class Gap extends Error {}
 function requireFact(ok: unknown, reason: string): asserts ok {
@@ -168,7 +168,10 @@ function execution(events: FulfillmentEvent[], { line }: Observation) {
 
 // Classify observed stages only. No initiating cause or preventability is inferred.
 export async function replay(
-  provider: EvidenceProvider,
+  provider: Pick<
+    EvidenceProvider,
+    "getOrderSnapshot" | "getOrderLifecycle" | "getFulfillmentEvents"
+  >,
   r: Request,
   item: Item,
 ) {
@@ -179,6 +182,16 @@ export async function replay(
   const allocations: Allocation[] = [];
   let timeline: PromiseState[] = [];
   const gaps: string[] = [];
+  let nextEvidence:
+    "snapshot" | "confirmations" | "fulfillment" | "reconciliation" | "none" =
+    "snapshot";
+  const citations: {
+    kind: "order" | "confirmation" | "fulfillment";
+    key: string;
+    effectiveAt: string;
+    firstVisibleAt: string;
+    detail: string;
+  }[] = [];
   let executionTotals: {
     created: number;
     picked: number;
@@ -216,10 +229,43 @@ export async function replay(
         instant(observation.firstVisibleAt) <= cutoff,
       "Snapshot unavailable at cutoff",
     );
+    citations.push({
+      kind: "order",
+      key: JSON.stringify([line.order_id, line.line_id, observation.revision]),
+      effectiveAt: observation.effectiveAt,
+      firstVisibleAt: observation.firstVisibleAt,
+      detail: `${line.ordered} ordered, ${line.delivered} delivered, ${line.open} open, ${line.closed_short} closed short`,
+    });
+    nextEvidence = "confirmations";
     const history = await provider.getOrderLifecycle(r, item);
     if (history.status === "DENIED" || history.status === "BUDGET_EXCEEDED")
       return history;
     const schedules = checked(history);
+    function validateEvents(events: (LifecycleEvent | FulfillmentEvent)[]) {
+      for (const e of events) {
+        requireFact(
+          e.order_id === item.order_id &&
+            e.line_id === item.line_id &&
+            e.unit === "CS" &&
+            e.effectiveAt &&
+            e.firstVisibleAt &&
+            instant(e.effectiveAt) <= instant(observation.effectiveAt!) &&
+            instant(e.firstVisibleAt) <= cutoff,
+          "Unmatched or unavailable event",
+        );
+      }
+    }
+    validateEvents(schedules);
+    timeline = promises(schedules, observation);
+    for (const e of schedules)
+      citations.push({
+        kind: "confirmation",
+        key: JSON.stringify([e.revision, e.scheduleId]),
+        effectiveAt: e.effectiveAt!,
+        firstVisibleAt: e.firstVisibleAt!,
+        detail: `${e.confirmed} confirmed for ${e.confirmedDate ?? "unknown date"}`,
+      });
+    nextEvidence = "fulfillment";
     const fulfillment = await provider.getFulfillmentEvents(r, item);
     if (
       fulfillment.status === "DENIED" ||
@@ -227,21 +273,18 @@ export async function replay(
     )
       return fulfillment;
     const movements = checked(fulfillment);
-    for (const e of [...schedules, ...movements]) {
-      requireFact(
-        e.order_id === item.order_id &&
-          e.line_id === item.line_id &&
-          e.unit === "CS" &&
-          e.effectiveAt &&
-          e.firstVisibleAt &&
-          instant(e.effectiveAt) <= instant(observation.effectiveAt) &&
-          instant(e.firstVisibleAt) <= cutoff,
-        "Unmatched or unavailable event",
-      );
-    }
-    timeline = promises(schedules, observation);
+    validateEvents(movements);
     const { firstDelivery, ...totals } = execution(movements, observation);
     executionTotals = totals;
+    for (const e of movements)
+      citations.push({
+        kind: "fulfillment",
+        key: e.eventId,
+        effectiveAt: e.effectiveAt!,
+        firstVisibleAt: e.firstVisibleAt!,
+        detail: `${e.stage} · ${e.quantity} cases${e.reverses ? " reversing " + e.reverses : ""}`,
+      });
+    nextEvidence = "reconciliation";
     const last = timeline.at(-1)!;
     requireFact(
       instant(last.effectiveAt) < firstDelivery,
@@ -264,14 +307,17 @@ export async function replay(
     add("REDUCED", peak - last.total);
     add("LATE", last.late);
     add("PICK_GAP", totals.created - totals.picked);
+    nextEvidence = "none";
   } catch (error) {
     if (!(error instanceof Gap)) throw error;
     gaps.push(error.message);
   }
   const unresolved =
     line.closed_short - allocations.reduce((sum, a) => sum + a.cases, 0);
-  if (unresolved && !gaps.length)
+  if (unresolved && !gaps.length) {
+    nextEvidence = "fulfillment";
     gaps.push("Trace the remaining delivery or goods issue gap");
+  }
   return {
     status: "OK" as const,
     meta: snapshotMeta,
@@ -283,6 +329,8 @@ export async function replay(
       unresolved,
       gaps,
       rootCause: null,
+      nextEvidence,
+      citations,
     },
   };
 }
